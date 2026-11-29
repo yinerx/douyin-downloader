@@ -396,7 +396,7 @@ private fun ClipboardPromptDialog(
                 icon = AppIcons.Link,
                 containerColor = palette.brandSoft,
                 borderColor = palette.brandBorder,
-                contentColor = palette.brandAccent,
+                contentColor = palette.onBrandSoft,
             )
             Spacer(Modifier.width(12.dp))
             Text(
@@ -1268,7 +1268,7 @@ private fun UpdateDialog(
                 icon = AppIcons.SystemUpdate,
                 containerColor = palette.brandSoft,
                 borderColor = palette.brandBorder,
-                contentColor = palette.brandAccent,
+                contentColor = palette.onBrandSoft,
             )
             Spacer(Modifier.width(12.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

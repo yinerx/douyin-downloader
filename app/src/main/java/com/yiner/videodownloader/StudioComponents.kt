@@ -65,8 +65,8 @@ import androidx.compose.ui.window.DialogProperties
 
 /**
  * Custom architectural Brand Mark ("影匣"):
- * Matte obsidian frame with chalk-white viewfinder brackets, precision capture arrow,
- * and a signature cine signal orange tally dot in the top-right aperture corner.
+ * Matte dark viewfinder frame harmonized with the active Material You palette,
+ * featuring viewfinder brackets, a precision capture arrow, and a luminous tally dot.
  */
 @Composable
 internal fun BrandMark(
@@ -75,10 +75,10 @@ internal fun BrandMark(
 ) {
     val palette = studioPalette
     val cornerRadius = size * 0.26f
-    val containerColor = if (palette.isDark) Color(0xFF22211E) else Color(0xFF161513)
-    val rimColor = if (palette.isDark) Color(0xFF3A3833) else Color(0xFF2A2825)
-    val inkColor = Color(0xFFFAF8F4)
-    val signalColor = palette.brandAccent
+    val containerColor = palette.brandMarkContainer
+    val rimColor = palette.brandMarkRim
+    val inkColor = palette.brandMarkInk
+    val signalColor = palette.brandMarkTally
 
     Box(
         modifier = modifier

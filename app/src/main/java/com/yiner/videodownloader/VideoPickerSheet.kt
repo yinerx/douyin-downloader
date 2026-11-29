@@ -210,13 +210,13 @@ private fun VideoChoiceRow(
                     .align(Alignment.BottomStart)
                     .padding(4.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xB8141311))
+                    .background(Color.Black.copy(alpha = 0.68f))
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             ) {
                 Text(
                     text = "%02d".format(choice.index),
                     style = StudioType.monoCaption,
-                    color = Color(0xFFFAF8F4),
+                    color = Color.White,
                 )
             }
         }
