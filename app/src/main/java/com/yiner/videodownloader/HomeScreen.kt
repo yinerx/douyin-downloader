@@ -1,30 +1,34 @@
 package com.yiner.videodownloader
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
-import com.yiner.videodownloader.parser.Platform
-import com.yiner.videodownloader.parser.RemoteUpdate
-import android.content.ClipData
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,46 +43,28 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,33 +75,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.yiner.videodownloader.parser.Platform
+import com.yiner.videodownloader.parser.RemoteUpdate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.withTimeoutOrNull
 
-private val CardShape = RoundedCornerShape(24.dp)
-private val ScreenPadding = 20.dp
+private val ScreenPadding = 18.dp
 private const val UNDO_WINDOW_MS = 6_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,6 +140,7 @@ internal fun HomeScreen(
     val busy = state.phase == Phase.Working
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    val palette = studioPalette
     val colors = MaterialTheme.colorScheme
 
     // Deletes happen at once; this snackbar is the safety net. A newer delete restarts it.
@@ -164,12 +153,12 @@ internal fun HomeScreen(
     }
 
     Scaffold(
-        containerColor = colors.background,
+        containerColor = palette.canvas,
         snackbarHost = {
             SnackbarHost(snackbar) { data ->
                 Snackbar(
                     snackbarData = data,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(StudioRadii.lg),
                     containerColor = colors.inverseSurface,
                     contentColor = colors.inverseOnSurface,
                     actionColor = colors.inversePrimary,
@@ -178,26 +167,30 @@ internal fun HomeScreen(
         },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize()) {
-            // A soft glow behind the header so the page does not read as a flat grey form.
+            // Subtle warm atmospheric top veil
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(320.dp)
+                    .height(220.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(colors.primary.copy(alpha = 0.10f), Color.Transparent),
+                            listOf(
+                                palette.brandAccent.copy(alpha = if (palette.isDark) 0.08f else 0.045f),
+                                Color.Transparent,
+                            ),
                         ),
                     ),
             )
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = ScreenPadding,
                     end = ScreenPadding,
-                    top = padding.calculateTopPadding() + 8.dp,
+                    top = padding.calculateTopPadding() + 10.dp,
                     bottom = padding.calculateBottomPadding() + 28.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "header") {
                     Header(onOpenSettings = { showSettings = true })
@@ -212,7 +205,12 @@ internal fun HomeScreen(
                 }
                 if (state.phase == Phase.Working && state.dialogHidden) {
                     item(key = "background-download") {
-                        BackgroundDownloadChip(status = state.status, onClick = onShowDownload)
+                        BackgroundDownloadChip(
+                            status = state.status,
+                            progress = state.progress,
+                            onClick = onShowDownload,
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                 }
                 item(key = "history-title") {
@@ -220,13 +218,16 @@ internal fun HomeScreen(
                         title = "下载记录",
                         count = state.history.size,
                         onClearAll = if (state.history.isNotEmpty()) onClearHistory else null,
-                        modifier = Modifier.padding(top = 10.dp),
+                        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                     )
                 }
                 if (state.history.isEmpty()) {
                     item(key = "history-empty") { EmptyHistory() }
                 } else {
-                    items(state.history, key = { "${it.savedAt}-${it.awemeId}-${it.title}-${it.contentUri}" }) { entry ->
+                    items(
+                        items = state.history,
+                        key = { it.id.ifBlank { "${it.savedAt}-${it.awemeId}-${it.title}-${it.contentUri}" } },
+                    ) { entry ->
                         HistoryRow(
                             entry = entry,
                             onOpen = onOpen,
@@ -246,7 +247,10 @@ internal fun HomeScreen(
         ModalBottomSheet(
             onDismissRequest = { showSettings = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = colors.surfaceContainerLow,
+            containerColor = palette.surfaceCard,
+            scrimColor = palette.scrim.copy(alpha = 0.55f),
+            shape = RoundedCornerShape(topStart = StudioRadii.sheet, topEnd = StudioRadii.sheet),
+            dragHandle = { StudioSheetHandle() },
         ) {
             SettingsSheet(
                 state = state,
@@ -260,23 +264,17 @@ internal fun HomeScreen(
 
     val clipboardOffer = state.clipboard
     if (clipboardOffer != null) {
-        Dialog(
-            onDismissRequest = onDismissClipboard,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-        ) {
-            ClipboardCard(
-                title = if (clipboardOffer.platform == Platform.X) {
-                    "发现剪贴板里的 X 链接"
-                } else {
-                    "发现剪贴板里的抖音链接"
-                },
-                url = clipboardOffer.url,
-                enabled = !busy,
-                onDownload = onDownloadClipboard,
-                onDismiss = onDismissClipboard,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
-        }
+        ClipboardPromptDialog(
+            title = if (clipboardOffer.platform == Platform.X) {
+                "发现剪贴板里的 X 链接"
+            } else {
+                "发现剪贴板里的抖音链接"
+            },
+            url = clipboardOffer.url,
+            enabled = !busy,
+            onDownload = onDownloadClipboard,
+            onDismiss = onDismissClipboard,
+        )
     }
 
     DownloadDialog(
@@ -321,138 +319,139 @@ internal fun HomeScreen(
 
 @Composable
 private fun Header(onOpenSettings: () -> Unit) {
+    val palette = studioPalette
+    val settingsInteraction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 6.dp),
+            .padding(top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BrandMark(size = 48.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        BrandMark(size = 42.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
-                stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.displaySmall,
+                color = palette.inkPrimary,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "抖音和 X · 分享即存",
+                text = "抖音和 X · 分享即存",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.inkSecondary,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(
-            onClick = onOpenSettings,
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-            modifier = Modifier.size(44.dp),
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .pressScale(settingsInteraction)
+                .clip(RoundedCornerShape(StudioRadii.md))
+                .background(palette.surfaceCard)
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(StudioRadii.md))
+                .clickable(
+                    interactionSource = settingsInteraction,
+                    indication = ripple(color = palette.inkPrimary),
+                    role = Role.Button,
+                    onClick = onOpenSettings,
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Settings, contentDescription = "设置与更新")
+            Icon(
+                imageVector = AppIcons.Settings,
+                contentDescription = "设置与更新",
+                tint = palette.inkPrimary,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
 
-@Composable
-private fun BrandMark(size: Dp) {
-    Image(
-        painter = painterResource(R.drawable.ic_brand),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(size * 0.22f)),
-    )
-}
-
-// ───────────────────────── Clipboard ─────────────────────────
+// ───────────────────────── Clipboard Dialog ─────────────────────────
 
 @Composable
-private fun ClipboardCard(
+private fun ClipboardPromptDialog(
     title: String,
     url: String,
     enabled: Boolean,
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val extra = extraColors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(extra.brandStart, extra.brandEnd)))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    val palette = studioPalette
+    StudioDialog(
+        onDismissRequest = onDismiss,
+        accentStripeColor = palette.brandAccent,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(AppIcons.Link, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StudioIconBadge(
+                icon = AppIcons.Link,
+                containerColor = palette.brandSoft,
+                borderColor = palette.brandBorder,
+                contentColor = palette.onBrandSoft,
+            )
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text(
-                    url,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = palette.inkPrimary,
+                modifier = Modifier.weight(1f),
+            )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onDownload,
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(StudioRadii.md))
+                .background(palette.surfaceWell)
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(StudioRadii.md))
+                .padding(horizontal = 13.dp, vertical = 11.dp),
+        ) {
+            Text(
+                text = url,
+                style = StudioType.monoUrl,
+                color = palette.inkSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StudioSecondaryButton(
+                text = "忽略",
                 enabled = enabled,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp),
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = extra.brandStart,
-                    disabledContainerColor = Color.White.copy(alpha = 0.4f),
-                    disabledContentColor = extra.brandStart.copy(alpha = 0.6f),
-                ),
-            ) {
-                Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("立即下载")
-            }
-            TextButton(
                 onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                height = 48.dp,
+                containerColor = Color.Transparent,
+                borderColor = palette.borderSubtle,
+                contentColor = palette.inkSecondary,
+            )
+            StudioPrimaryButton(
+                text = "立即下载",
+                icon = AppIcons.Download,
                 enabled = enabled,
-                modifier = Modifier.height(46.dp),
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = Color.White,
-                    disabledContentColor = Color.White.copy(alpha = 0.5f),
-                ),
-            ) {
-                Text("忽略")
-            }
+                useBrandAccent = true,
+                onClick = onDownload,
+                modifier = Modifier.weight(1.45f),
+                height = 48.dp,
+            )
         }
     }
 }
 
-// ───────────────────────── Input ─────────────────────────
+// ───────────────────────── Input Workbench ─────────────────────────
 
 @Composable
 private fun InputCard(
@@ -461,142 +460,215 @@ private fun InputCard(
     onInput: (String) -> Unit,
     onDownload: () -> Unit,
 ) {
+    val palette = studioPalette
     val clipboard = LocalClipboardManager.current
-    Card {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    var focused by remember { mutableStateOf(false) }
+
+    val wellBorderColor by animateColorAsState(
+        targetValue = if (focused) palette.brandAccent else palette.borderSubtle,
+        animationSpec = tween(180),
+        label = "inputFocusBorder",
+    )
+
+    StudioCard(
+        contentPadding = PaddingValues(16.dp),
+        verticalSpacing = 12.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.brandAccent),
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
-                "粘贴分享链接",
+                text = "粘贴分享链接",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = palette.inkPrimary,
                 modifier = Modifier.weight(1f),
             )
-            if (input.isEmpty()) {
-                SmallAction(
-                    icon = AppIcons.Paste,
-                    label = "粘贴",
-                    enabled = !busy,
-                    onClick = {
-                        val text = clipboard.getText()?.text.orEmpty()
-                        if (text.isNotBlank()) onInput(text)
-                    },
-                )
-            } else {
-                SmallAction(
-                    icon = Icons.Filled.Close,
-                    label = "清空",
-                    enabled = !busy,
-                    onClick = { onInput("") },
-                )
+            AnimatedContent(
+                targetState = input.isEmpty(),
+                transitionSpec = { fadeIn(tween(140)) togetherWith fadeOut(tween(110)) },
+                label = "inputQuickAction",
+            ) { isEmpty ->
+                if (isEmpty) {
+                    SmallActionChip(
+                        icon = AppIcons.Paste,
+                        label = "粘贴",
+                        emphasized = true,
+                        enabled = !busy,
+                        onClick = {
+                            val text = clipboard.getText()?.text.orEmpty()
+                            if (text.isNotBlank()) onInput(text)
+                        },
+                    )
+                } else {
+                    SmallActionChip(
+                        icon = AppIcons.Clear,
+                        label = "清空",
+                        emphasized = false,
+                        enabled = !busy,
+                        onClick = { onInput("") },
+                    )
+                }
             }
         }
-        TextField(
-            value = input,
-            onValueChange = onInput,
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 3,
-            maxLines = 6,
-            enabled = !busy,
-            placeholder = {
-                Text(
-                    "粘贴抖音或 X 的分享链接",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+
+        // Recessed editorial input well with animated focus border
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 98.dp)
+                .clip(RoundedCornerShape(StudioRadii.md))
+                .background(palette.surfaceWell)
+                .border(
+                    width = if (focused) 1.5.dp else 1.dp,
+                    color = wellBorderColor,
+                    shape = RoundedCornerShape(StudioRadii.md),
                 )
-            },
-            textStyle = MaterialTheme.typography.bodyMedium,
-            shape = RoundedCornerShape(18.dp),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-            ),
-        )
-        PrimaryButton(
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            BasicTextField(
+                value = input,
+                onValueChange = onInput,
+                enabled = !busy,
+                minLines = 3,
+                maxLines = 6,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.inkPrimary),
+                cursorBrush = SolidColor(palette.brandAccent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused },
+                decorationBox = { innerTextField ->
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (input.isEmpty()) {
+                            Text(
+                                text = "粘贴抖音或 X 的分享链接",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.inkTertiary,
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+            )
+        }
+
+        StudioPrimaryButton(
             text = if (busy) "处理中…" else "开始下载",
+            icon = AppIcons.Download,
             busy = busy,
             enabled = !busy && input.isNotBlank(),
             onClick = onDownload,
+            modifier = Modifier.fillMaxWidth(),
+            height = 52.dp,
         )
     }
 }
 
 @Composable
-private fun SmallAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-        colors = ButtonDefaults.textButtonColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        ),
-        modifier = Modifier.height(34.dp),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium)
+private fun SmallActionChip(
+    icon: ImageVector,
+    label: String,
+    emphasized: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = studioPalette
+    val interaction = remember { MutableInteractionSource() }
+    val bg = if (emphasized) palette.brandSoft else palette.surfaceWell
+    val border = if (emphasized) palette.brandBorder else palette.borderSubtle
+    val fg = when {
+        !enabled -> palette.inkTertiary
+        emphasized -> palette.onBrandSoft
+        else -> palette.inkSecondary
     }
-}
-
-@Composable
-private fun PrimaryButton(text: String, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp),
-        shape = RoundedCornerShape(18.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-        ),
-    ) {
-        if (busy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun BackgroundDownloadChip(status: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.primaryContainer)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .height(32.dp)
+            .pressScale(interaction, enabled = enabled)
+            .clip(RoundedCornerShape(StudioRadii.sm))
+            .background(if (enabled) bg else palette.surfaceWell)
+            .border(1.dp, if (enabled) border else palette.borderSubtle, RoundedCornerShape(StudioRadii.sm))
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = fg),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(16.dp),
-            strokeWidth = 2.dp,
-            color = colors.onPrimaryContainer,
+        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(text = label, style = MaterialTheme.typography.labelMedium, color = fg)
+    }
+}
+
+@Composable
+private fun BackgroundDownloadChip(
+    status: String,
+    progress: Float?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = studioPalette
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .pressScale(interaction)
+            .clip(RoundedCornerShape(StudioRadii.card))
+            .background(palette.workingContainer)
+            .border(1.dp, palette.workingBorder, RoundedCornerShape(StudioRadii.card))
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = palette.working),
+                role = Role.Button,
+                onClick = onClick,
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PulsingDot(color = palette.working, size = 7.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = status.ifBlank { "正在下载…" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "查看",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.working,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(StudioRadii.xs))
+                    .background(palette.surfaceCard.copy(alpha = if (palette.isDark) 0.4f else 0.85f))
+                    .border(1.dp, palette.workingBorder, RoundedCornerShape(StudioRadii.xs))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        StudioProgressBar(
+            progress = progress,
+            color = palette.working,
+            trackColor = palette.workingBorder.copy(alpha = 0.45f),
+            height = 3.dp,
+            modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            status.ifBlank { "正在下载…" },
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onPrimaryContainer,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text("查看", style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
     }
 }
 
@@ -609,36 +681,49 @@ private fun SectionTitle(
     onClearAll: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val palette = studioPalette
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Icon(
-            AppIcons.History,
+            imageVector = AppIcons.History,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
+            tint = palette.inkSecondary,
+            modifier = Modifier.size(16.dp),
         )
-        Spacer(Modifier.width(8.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.inkPrimary,
+        )
         if (count > 0) {
             Spacer(Modifier.width(8.dp))
             Text(
-                "$count",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "$count",
+                style = StudioType.monoLabel,
+                color = palette.inkSecondary,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .clip(RoundedCornerShape(StudioRadii.xs))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(StudioRadii.xs))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }
         Spacer(Modifier.weight(1f))
         if (onClearAll != null) {
-            TextButton(
-                onClick = onClearAll,
-                contentPadding = PaddingValues(horizontal = 10.dp),
-                modifier = Modifier.height(32.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(StudioRadii.sm))
+                    .clickable(role = Role.Button, onClick = onClearAll)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
             ) {
-                Text("清空", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = "清空",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.inkSecondary,
+                )
             }
         }
     }
@@ -662,42 +747,50 @@ internal fun HistoryRow(
     onCopiedLink: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val extra = extraColors
+    val palette = studioPalette
     val haptics = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val openable = entry.success && entry.contentUri != null
-    val canCopy = !entry.success && entry.sourceUrl.isNotBlank()
-    val canRetry = canCopy && historyTone(entry) != HistoryTone.Working
     val tone = historyTone(entry)
+    val canCopy = !entry.success && entry.sourceUrl.isNotBlank()
+    val canRetry = canCopy && tone != HistoryTone.Working
+
     val accent = when (tone) {
-        HistoryTone.Saved -> extra.success
-        HistoryTone.Failed -> colors.error
-        HistoryTone.Working -> colors.primary
+        HistoryTone.Saved -> palette.saved
+        HistoryTone.Failed -> palette.failed
+        HistoryTone.Working -> palette.working
     }
-    val pillContainer = when (tone) {
-        HistoryTone.Saved -> extra.successContainer
-        HistoryTone.Failed -> colors.errorContainer
-        HistoryTone.Working -> colors.primaryContainer
+    val cardBorder = when (tone) {
+        HistoryTone.Saved -> palette.borderSubtle
+        HistoryTone.Failed -> palette.failedBorder
+        HistoryTone.Working -> palette.workingBorder
     }
-    val pillContent = when (tone) {
-        HistoryTone.Saved -> extra.success
-        HistoryTone.Failed -> colors.error
-        HistoryTone.Working -> colors.primary
+    val badgeBg = when (tone) {
+        HistoryTone.Saved -> palette.savedContainer
+        HistoryTone.Failed -> palette.failedContainer
+        HistoryTone.Working -> palette.workingContainer
     }
-    val pillLabel = when (tone) {
+    val badgeBorder = when (tone) {
+        HistoryTone.Saved -> palette.savedBorder
+        HistoryTone.Failed -> palette.failedBorder
+        HistoryTone.Working -> palette.workingBorder
+    }
+    val badgeLabel = when (tone) {
         HistoryTone.Saved -> "已保存"
         HistoryTone.Failed -> "失败"
         HistoryTone.Working -> "下载中"
     }
+
     var menuOpen by remember { mutableStateOf(false) }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.surfaceContainerLow)
+            .clip(RoundedCornerShape(StudioRadii.card))
+            .background(palette.surfaceCard)
+            .border(1.dp, cardBorder, RoundedCornerShape(StudioRadii.card))
             .combinedClickable(
                 role = Role.Button,
                 onClickLabel = if (openable) "打开视频" else "更多操作",
@@ -710,79 +803,146 @@ internal fun HistoryRow(
             ),
         verticalAlignment = Alignment.Top,
     ) {
+        // Left architectural status rail
         Box(
-            Modifier
-                .padding(vertical = 14.dp)
+            modifier = Modifier
+                .padding(vertical = 13.dp)
                 .width(3.dp)
                 .fillMaxHeight()
                 .background(accent, RoundedCornerShape(topEnd = 2.dp, bottomEnd = 2.dp)),
         )
+
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(start = 13.dp, top = 13.dp, bottom = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(verticalAlignment = Alignment.Top) {
+            // Top line: title + top-right status label
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) {
                 Text(
-                    entry.title.ifBlank { "视频" },
+                    text = entry.title.ifBlank { "视频" },
                     style = MaterialTheme.typography.titleSmall,
-                    color = colors.onSurface,
+                    color = palette.inkPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    pillLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = pillContent,
-                    maxLines = 1,
+                Row(
                     modifier = Modifier
                         .padding(top = 1.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(pillContainer)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                )
+                        .clip(RoundedCornerShape(StudioRadii.sm))
+                        .background(badgeBg)
+                        .border(1.dp, badgeBorder, RoundedCornerShape(StudioRadii.sm))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (tone == HistoryTone.Working) {
+                        PulsingDot(color = accent, size = 5.dp)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
+                    }
+                    Text(
+                        text = badgeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        maxLines = 1,
+                    )
+                }
             }
-            val meta = listOfNotNull(
-                entry.platform.ifBlank { "抖音" },
-                entry.author.takeIf { it.isNotBlank() },
-                formatTime(entry.savedAt).takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
-            if (meta.isNotBlank()) {
+
+            // Metadata row: platform micro-tag + author + tabular timestamp
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val platformLabel = entry.platform.ifBlank { "抖音" }
                 Text(
-                    meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = platformLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.inkSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(StudioRadii.xs))
+                        .background(palette.surfaceWell)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
                 )
+                val details = listOfNotNull(
+                    entry.author.takeIf { it.isNotBlank() },
+                    formatTime(entry.savedAt).takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (details.isNotBlank()) {
+                    Text(
+                        text = details,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
+
+            // Failure detail or live in-place retry progress
             if (tone == HistoryTone.Failed && entry.message.isNotBlank()) {
                 Text(
-                    entry.message,
+                    text = entry.message,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.error,
+                    color = palette.failed,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (tone == HistoryTone.Working && entry.message.isNotBlank()) {
+                Text(
+                    text = entry.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.working,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Box(Modifier.padding(top = 2.dp, end = 2.dp)) {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "更多操作", tint = colors.onSurfaceVariant)
+
+        Box(Modifier.padding(top = 4.dp, end = 2.dp)) {
+            IconButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = AppIcons.More,
+                    contentDescription = "更多操作",
+                    tint = palette.inkSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                shape = RoundedCornerShape(16.dp),
-                containerColor = colors.surfaceContainerHigh,
+                shape = RoundedCornerShape(StudioRadii.lg),
+                containerColor = palette.surfaceCard,
+                border = BorderStroke(1.dp, palette.borderStrong),
+                shadowElevation = if (palette.isDark) 0.dp else 8.dp,
             ) {
                 if (openable) {
                     DropdownMenuItem(
-                        text = { Text("打开视频") },
-                        leadingIcon = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
+                        text = { Text("打开视频", style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = {
+                            Icon(AppIcons.Play, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        colors = MenuDefaults.itemColors(
+                            textColor = palette.inkPrimary,
+                            leadingIconColor = palette.inkSecondary,
+                        ),
                         onClick = {
                             menuOpen = false
                             onOpen(entry)
@@ -791,8 +951,14 @@ internal fun HistoryRow(
                 }
                 if (canCopy) {
                     DropdownMenuItem(
-                        text = { Text("复制链接") },
-                        leadingIcon = { Icon(AppIcons.Copy, contentDescription = null) },
+                        text = { Text("复制链接", style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = {
+                            Icon(AppIcons.Copy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        colors = MenuDefaults.itemColors(
+                            textColor = palette.inkPrimary,
+                            leadingIconColor = palette.inkSecondary,
+                        ),
                         onClick = {
                             menuOpen = false
                             onCopiedLink(entry.sourceUrl)
@@ -803,8 +969,14 @@ internal fun HistoryRow(
                 }
                 if (canRetry) {
                     DropdownMenuItem(
-                        text = { Text("重新下载") },
-                        leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                        text = { Text("重新下载", style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = {
+                            Icon(AppIcons.Retry, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        colors = MenuDefaults.itemColors(
+                            textColor = palette.inkPrimary,
+                            leadingIconColor = palette.inkSecondary,
+                        ),
                         onClick = {
                             menuOpen = false
                             onRetry()
@@ -812,11 +984,13 @@ internal fun HistoryRow(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("删除") },
-                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                    text = { Text("删除", style = MaterialTheme.typography.bodyMedium) },
+                    leadingIcon = {
+                        Icon(AppIcons.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
                     colors = MenuDefaults.itemColors(
-                        textColor = colors.error,
-                        leadingIconColor = colors.error,
+                        textColor = palette.failed,
+                        leadingIconColor = palette.failed,
                     ),
                     onClick = {
                         menuOpen = false
@@ -830,19 +1004,37 @@ internal fun HistoryRow(
 
 @Composable
 private fun EmptyHistory() {
-    val colors = MaterialTheme.colorScheme
+    val palette = studioPalette
+    val dashColor = palette.borderStrong
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(CardShape)
-            .border(1.dp, colors.outlineVariant, CardShape)
-            .padding(horizontal = 18.dp, vertical = 22.dp),
+            .clip(RoundedCornerShape(StudioRadii.card))
+            .background(palette.surfaceCard.copy(alpha = if (palette.isDark) 0.45f else 0.55f))
+            .drawBehind {
+                val strokePx = 1.dp.toPx()
+                val half = strokePx / 2f
+                val radiusPx = (StudioRadii.card.toPx() - half).coerceAtLeast(0f)
+                val dashOn = 5.dp.toPx()
+                val dashOff = 4.dp.toPx()
+                drawRoundRect(
+                    color = dashColor,
+                    topLeft = Offset(half, half),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    style = Stroke(
+                        width = strokePx,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashOn, dashOff), 0f),
+                    ),
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                )
+            }
+            .padding(horizontal = 20.dp, vertical = 32.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            "暂无下载记录",
+            text = "暂无下载记录",
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
+            color = palette.inkTertiary,
             textAlign = TextAlign.Center,
         )
     }
@@ -850,10 +1042,11 @@ private fun EmptyHistory() {
 
 @Composable
 private fun Footer() {
+    val palette = studioPalette
     Text(
-        "抖音在 DCIM/Douyin，X 在 DCIM/X · v${BuildConfig.VERSION_NAME}",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        text = "抖音在 DCIM/Douyin，X 在 DCIM/X · v${BuildConfig.VERSION_NAME}",
+        style = StudioType.monoCaption,
+        color = palette.inkTertiary,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
@@ -861,7 +1054,7 @@ private fun Footer() {
     )
 }
 
-// ───────────────────────── Settings & update ─────────────────────────
+// ───────────────────────── Settings & Update ─────────────────────────
 
 @Composable
 private fun SettingsSheet(
@@ -871,24 +1064,35 @@ private fun SettingsSheet(
     onUpdateUrl: (String) -> Unit,
     onCheckOnLaunch: (Boolean) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val extra = extraColors
+    val palette = studioPalette
+    var urlFocused by remember { mutableStateOf(false) }
+    val urlBorderColor by animateColorAsState(
+        targetValue = if (urlFocused) palette.brandAccent else palette.borderSubtle,
+        animationSpec = tween(180),
+        label = "urlBorder",
+    )
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandMark(size = 40.dp)
+            BrandMark(size = 42.dp)
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text("设置与更新", style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "当前版本 ${BuildConfig.VERSION_NAME}",
+                    text = "设置与更新",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.inkPrimary,
+                )
+                Text(
+                    text = "当前版本 ${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
+                    color = palette.inkSecondary,
                 )
             }
         }
@@ -896,78 +1100,144 @@ private fun SettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(colors.surfaceContainer),
+                .clip(RoundedCornerShape(StudioRadii.card))
+                .background(palette.surfaceWell)
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(StudioRadii.card)),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(role = Role.Switch) { onCheckOnLaunch(!state.checkOnLaunch) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("启动时自动检查", style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        "打开应用时查一次 GitHub 上的新版本",
+                        text = "启动时自动检查",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = palette.inkPrimary,
+                    )
+                    Text(
+                        text = "打开应用时查一次 GitHub 上的新版本",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
+                        color = palette.inkSecondary,
                     )
                 }
-                Switch(checked = state.checkOnLaunch, onCheckedChange = onCheckOnLaunch)
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = state.checkOnLaunch,
+                    onCheckedChange = onCheckOnLaunch,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = palette.onBrandAccent,
+                        checkedTrackColor = palette.brandAccent,
+                        checkedBorderColor = palette.brandAccent,
+                        uncheckedThumbColor = palette.inkSecondary,
+                        uncheckedTrackColor = palette.surfaceCard,
+                        uncheckedBorderColor = palette.borderStrong,
+                    ),
+                )
             }
-            HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
-            OutlinedTextField(
-                value = state.updateUrl,
-                onValueChange = onUpdateUrl,
+
+            HorizontalDivider(
+                color = palette.borderSubtle,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                label = { Text("更新地址") },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                shape = RoundedCornerShape(14.dp),
-            )
-        }
-
-        FilledTonalButton(
-            onClick = onCheckUpdate,
-            enabled = !busy && !state.updateChecking && !state.updateDownloading,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            if (state.updateChecking) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("正在检查…")
-            } else {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("检查更新")
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "更新地址",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.inkSecondary,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(StudioRadii.md))
+                        .background(palette.surfaceCard)
+                        .border(
+                            width = if (urlFocused) 1.5.dp else 1.dp,
+                            color = urlBorderColor,
+                            shape = RoundedCornerShape(StudioRadii.md),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                ) {
+                    BasicTextField(
+                        value = state.updateUrl,
+                        onValueChange = onUpdateUrl,
+                        singleLine = true,
+                        textStyle = StudioType.monoUrl.copy(color = palette.inkPrimary),
+                        cursorBrush = SolidColor(palette.brandAccent),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { urlFocused = it.isFocused },
+                    )
+                }
             }
         }
+
+        StudioPrimaryButton(
+            text = if (state.updateChecking) "正在检查…" else "检查更新",
+            icon = AppIcons.Retry,
+            busy = state.updateChecking,
+            enabled = !busy && !state.updateChecking && !state.updateDownloading,
+            onClick = onCheckUpdate,
+            modifier = Modifier.fillMaxWidth(),
+            height = 50.dp,
+        )
 
         // The checking message is already shown on the button.
         val status = state.updateStatus.takeUnless { state.updateChecking || it == "正在检查更新…" }.orEmpty()
-        if (status.isNotBlank()) {
+        AnimatedVisibility(
+            visible = status.isNotBlank(),
+            enter = fadeIn(tween(180)) + expandVertically(),
+            exit = fadeOut(tween(140)) + shrinkVertically(),
+        ) {
             val good = status.startsWith("已是最新")
             val bad = status.startsWith("读不到") || status.contains("失败") || status.startsWith("没有网络")
             val tint = when {
-                good -> extra.success
-                bad -> colors.error
-                else -> colors.onSurfaceVariant
+                good -> palette.saved
+                bad -> palette.failed
+                else -> palette.inkSecondary
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            val bg = when {
+                good -> palette.savedContainer
+                bad -> palette.failedContainer
+                else -> palette.surfaceWell
+            }
+            val border = when {
+                good -> palette.savedBorder
+                bad -> palette.failedBorder
+                else -> palette.borderSubtle
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(StudioRadii.md))
+                    .background(bg)
+                    .border(1.dp, border, RoundedCornerShape(StudioRadii.md))
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+            ) {
                 Icon(
-                    if (good) Icons.Filled.CheckCircle else AppIcons.ErrorOutline,
+                    imageVector = if (good) AppIcons.CheckCircle else AppIcons.AlertCircle,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(17.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(status, style = MaterialTheme.typography.bodySmall, color = tint)
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tint,
+                )
             }
         }
     }
@@ -982,139 +1252,151 @@ private fun UpdateDialog(
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val palette = studioPalette
     // Only surface status text after the user tried to download, so a stale check message never shows here.
     var attempted by remember(offer) { mutableStateOf(false) }
-    AlertDialog(
+
+    StudioDialog(
         onDismissRequest = { if (!downloading) onDismiss() },
-        containerColor = colors.surfaceContainerLow,
-        shape = RoundedCornerShape(28.dp),
-        icon = {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.linearGradient(listOf(extraColors.brandStart, extraColors.brandEnd))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(AppIcons.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
-            }
-        },
-        title = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("发现新版本", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+        accentStripeColor = palette.brandAccent,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StudioIconBadge(
+                icon = AppIcons.SystemUpdate,
+                containerColor = palette.brandSoft,
+                borderColor = palette.brandBorder,
+                contentColor = palette.onBrandSoft,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "发现新版本",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.inkPrimary,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     VersionPill("v${BuildConfig.VERSION_NAME}", highlighted = false)
                     Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        imageVector = AppIcons.ArrowRight,
                         contentDescription = "升级到",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        tint = palette.inkTertiary,
+                        modifier = Modifier.size(15.dp),
                     )
                     VersionPill("v${offer.versionName.removePrefix("v")}", highlighted = true)
                 }
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("更新说明", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "更新说明",
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.inkSecondary,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(StudioRadii.md))
+                    .background(palette.surfaceWell)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(StudioRadii.md))
+                    .heightIn(max = 200.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+            ) {
                 Text(
-                    offer.changelog.ifBlank { "这个版本没有写更新说明。" },
+                    text = offer.changelog.ifBlank { "这个版本没有写更新说明。" },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.surfaceContainer)
-                        .heightIn(max = 200.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(14.dp),
+                    color = palette.inkPrimary,
                 )
-                if (downloading) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (progress == null) {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(6.dp)
-                                    .clip(CircleShape),
-                                strokeCap = StrokeCap.Round,
-                            )
-                        } else {
-                            val animated by animateFloatAsState(progress, label = "updateProgress")
-                            LinearProgressIndicator(
-                                progress = { animated },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(6.dp)
-                                    .clip(CircleShape),
-                                strokeCap = StrokeCap.Round,
-                                drawStopIndicator = {},
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                "${(progress * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                } else if (attempted && status.isNotBlank()) {
-                    Text(status, style = MaterialTheme.typography.bodySmall, color = colors.error)
-                }
             }
-        },
-        confirmButton = {
-            Button(
+
+            if (downloading) {
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    StudioProgressBar(
+                        progress = progress,
+                        color = palette.brandAccent,
+                        trackColor = palette.surfaceWell,
+                        height = 6.dp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (progress != null) {
+                        Text(
+                            text = "${(progress * 100).toInt()}%",
+                            style = StudioType.monoLabel,
+                            color = palette.brandAccent,
+                        )
+                    }
+                }
+            } else if (attempted && status.isNotBlank()) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.failed,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StudioSecondaryButton(
+                text = "以后再说",
+                enabled = !downloading,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+                height = 46.dp,
+                containerColor = Color.Transparent,
+                borderColor = palette.borderSubtle,
+                contentColor = palette.inkSecondary,
+            )
+            StudioPrimaryButton(
+                text = if (downloading) "正在下载…" else "下载并安装",
+                busy = downloading,
+                enabled = !downloading,
+                useBrandAccent = true,
                 onClick = {
                     attempted = true
                     onDownload()
                 },
-                enabled = !downloading,
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Text(if (downloading) "正在下载…" else "下载并安装")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !downloading) { Text("以后再说") }
-        },
-    )
+                modifier = Modifier.weight(1.45f),
+                height = 46.dp,
+            )
+        }
+    }
 }
 
 @Composable
 private fun VersionPill(text: String, highlighted: Boolean) {
-    val colors = MaterialTheme.colorScheme
+    val palette = studioPalette
     Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (highlighted) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        text = text,
+        style = StudioType.monoLabel,
+        color = if (highlighted) palette.onBrandSoft else palette.inkSecondary,
         modifier = Modifier
-            .clip(CircleShape)
-            .background(if (highlighted) colors.primaryContainer else colors.surfaceContainerHigh)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .clip(RoundedCornerShape(StudioRadii.xs))
+            .background(if (highlighted) palette.brandSoft else palette.surfaceWell)
+            .border(
+                width = 1.dp,
+                color = if (highlighted) palette.brandBorder else palette.borderSubtle,
+                shape = RoundedCornerShape(StudioRadii.xs),
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
-// ───────────────────────── Shared ─────────────────────────
-
-@Composable
-private fun Card(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shadowElevation = 2.dp,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            content = content,
-        )
-    }
-}
+// ───────────────────────── Formatting & System Intents ─────────────────────────
 
 private fun formatTime(epochMs: Long): String {
     if (epochMs <= 0) return ""
