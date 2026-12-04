@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="app_background">#F4F1EA</color>
-    <color name="brand_accent">#D94E1F</color>
+    <!-- 晴空琉璃：冰川蓝白窗口底色，与 Compose 背景画布一致，冷启动不闪旧色。 -->
+    <color name="app_background">#EEF5FC</color>
+    <color name="brand_accent">#2F7CF6</color>
 </resources>

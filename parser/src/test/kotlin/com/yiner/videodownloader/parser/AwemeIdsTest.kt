@@ -38,9 +38,19 @@ class AwemeIdsTest {
     }
 
     @Test
+    fun readsIdFromNoteAndSlidesLinks() {
+        assertEquals("7445285776618482979", AwemeIds.fromUrl("https://www.iesdouyin.com/share/note/7445285776618482979/?region=CN"))
+        assertEquals("7445285776618482979", AwemeIds.fromUrl("https://www.douyin.com/note/7445285776618482979"))
+        assertEquals("7445285776618482979", AwemeIds.fromUrl("https://m.douyin.com/share/slides/7445285776618482979/"))
+        assertEquals("7445285776618482979", AwemeIds.fromUrl("https://www.douyin.com/user/abc?modal_id=7445285776618482979&type=note"))
+    }
+
+    @Test
     fun detectsNotesAndSlides() {
         assertTrue(AwemeIds.isNoteOrSlides("https://www.douyin.com/note/7445285776618482979"))
         assertTrue(AwemeIds.isNoteOrSlides("https://m.douyin.com/share/slides/7445285776618482979/"))
+        assertTrue(AwemeIds.isNoteOrSlides("https://www.iesdouyin.com/share/note/7445285776618482979/?region=CN"))
         assertFalse(AwemeIds.isNoteOrSlides("https://www.douyin.com/video/7445285776618482979"))
+        assertFalse(AwemeIds.isNoteOrSlides("https://www.douyin.com/user/abc?modal_id=7445285776618482979"))
     }
 }

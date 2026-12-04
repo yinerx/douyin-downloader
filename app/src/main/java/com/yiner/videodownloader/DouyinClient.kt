@@ -10,6 +10,7 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
 
@@ -80,9 +81,10 @@ internal class HttpSharePage(
     private val client: OkHttpClient,
     private val http: HttpCalls,
 ) {
-    fun fetch(awemeId: String, permit: () -> Boolean = { true }): String? {
+    /** 读服务端渲染的分享页 [pageUrl]（视频或图文页），返回其中的 _ROUTER_DATA。 */
+    fun fetch(pageUrl: String, permit: () -> Boolean = { true }): String? {
         val request = Request.Builder()
-            .url(DouyinRequest.iesSharePage(awemeId))
+            .url(pageUrl)
             .header("User-Agent", DouyinRequest.USER_AGENT)
             .header("Referer", DouyinRequest.REFERER)
             .build()
@@ -236,4 +238,141 @@ internal class VideoDownloader(
 internal fun isFtyp(bytes: ByteArray, length: Int): Boolean {
     val head = bytes.copyOfRange(0, minOf(length, bytes.size, 32))
     return "ftyp" in head.toString(Charsets.ISO_8859_1)
+}
+
+/** 图片的真实格式，由文件头决定，不信任地址后缀和 Content-Type。 */
+internal enum class ImageFormat(val mimeType: String, val extension: String) {
+    JPEG("image/jpeg", "jpg"),
+    PNG("image/png", "png"),
+    WEBP("image/webp", "webp"),
+    GIF("image/gif", "gif"),
+    HEIC("image/heic", "heic"),
+    HEIF("image/heif", "heif"),
+    AVIF("image/avif", "avif"),
+}
+
+/** 看前 16 个字节认出图片格式。HTML、JSON 错误页和其他内容返回 null。 */
+internal fun detectImageFormat(bytes: ByteArray, length: Int = bytes.size): ImageFormat? {
+    val size = minOf(length, bytes.size)
+    fun byte(index: Int): Int = if (index < size) bytes[index].toInt() and 0xFF else -1
+    fun ascii(from: Int, text: String): Boolean =
+        from + text.length <= size && text.indices.all { byte(from + it) == text[it].code }
+    return when {
+        byte(0) == 0xFF && byte(1) == 0xD8 && byte(2) == 0xFF -> ImageFormat.JPEG
+        byte(0) == 0x89 && ascii(1, "PNG") -> ImageFormat.PNG
+        ascii(0, "RIFF") && ascii(8, "WEBP") -> ImageFormat.WEBP
+        ascii(0, "GIF87a") || ascii(0, "GIF89a") -> ImageFormat.GIF
+        ascii(4, "ftyp") -> when {
+            listOf("heic", "heix", "hevc", "hevx").any { ascii(8, it) } -> ImageFormat.HEIC
+            listOf("mif1", "msf1", "heim", "heis").any { ascii(8, it) } -> ImageFormat.HEIF
+            listOf("avif", "avis").any { ascii(8, it) } -> ImageFormat.AVIF
+            else -> null
+        }
+        else -> null
+    }
+}
+
+internal class FetchedImage(val bytes: ByteArray, val format: ImageFormat, val url: String)
+
+/**
+ * 下载抖音图文的一张图：按顺序试每个候选地址，先带 Referer，被 403 拒绝时再不带 Referer 试一次。
+ * 只接受文件头是图片、且不小于 [minBytes] 的响应，错误页不会被当成图片存进相册。
+ */
+internal class ImageDownloader(
+    private val client: OkHttpClient,
+    private val http: HttpCalls,
+) {
+    fun fetch(
+        urls: List<String>,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        userAgent: String = DouyinRequest.USER_AGENT,
+        referer: String? = DouyinRequest.REFERER,
+        minBytes: Int = 1024,
+        permit: () -> Boolean = { true },
+    ): FetchedImage {
+        var lastProblem = "图片地址都打不开。"
+        for (url in urls) {
+            for (candidate in listOf(referer, null).distinct()) {
+                if (!permit()) throw CancellationException("已取消")
+                val outcome = try {
+                    attempt(url, userAgent, candidate, minBytes, onProgress, permit)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    lastProblem = "网络中断，图片没有下完。"
+                    break
+                }
+                when (outcome) {
+                    is Attempt.Done -> return outcome.image
+                    is Attempt.Http -> {
+                        lastProblem = "图片服务器拒绝了下载（HTTP ${outcome.code}）。"
+                        if (outcome.code != 403) break
+                    }
+                    is Attempt.Bad -> {
+                        lastProblem = outcome.reason
+                        break
+                    }
+                }
+            }
+        }
+        throw ParseException(lastProblem)
+    }
+
+    private sealed class Attempt {
+        class Done(val image: FetchedImage) : Attempt()
+        class Http(val code: Int) : Attempt()
+        class Bad(val reason: String) : Attempt()
+    }
+
+    private fun attempt(
+        url: String,
+        userAgent: String,
+        referer: String?,
+        minBytes: Int,
+        onProgress: (Long, Long) -> Unit,
+        permit: () -> Boolean,
+    ): Attempt {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", userAgent)
+            .header("Accept", "image/jpeg,image/png,image/webp,image/*;q=0.8,*/*;q=0.5")
+            .apply { if (!referer.isNullOrBlank()) header("Referer", referer) }
+            .build()
+        return http.execute(permit, client, request) { response ->
+            if (response.code != 200) return@execute Attempt.Http(response.code)
+            val body = response.body ?: return@execute Attempt.Bad("图片内容为空。")
+            val total = body.contentLength()
+            if (total > MAX_IMAGE_BYTES) return@execute Attempt.Bad("图片太大，已跳过。")
+            val output = ByteArrayOutputStream(if (total in 1..MAX_IMAGE_BYTES) total.toInt() else 256 * 1024)
+            var format: ImageFormat? = null
+            body.byteStream().use { input ->
+                val buffer = ByteArray(32 * 1024)
+                var read = 0L
+                while (true) {
+                    if (!permit()) throw CancellationException("已取消")
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    read += count
+                    if (read > MAX_IMAGE_BYTES) return@execute Attempt.Bad("图片太大，已跳过。")
+                    if (format == null && read >= HEADER_BYTES) {
+                        val head = output.toByteArray()
+                        format = detectImageFormat(head, head.size)
+                            ?: return@execute Attempt.Bad("下载到的不是图片，可能是错误页。")
+                    }
+                    onProgress(read, total)
+                }
+            }
+            val bytes = output.toByteArray()
+            val detected = format ?: detectImageFormat(bytes, bytes.size)
+                ?: return@execute Attempt.Bad("下载到的不是图片，可能是错误页。")
+            if (bytes.size < minBytes) return@execute Attempt.Bad("下载到的图片不完整。")
+            Attempt.Done(FetchedImage(bytes, detected, url))
+        }
+    }
+
+    private companion object {
+        const val HEADER_BYTES = 16
+        const val MAX_IMAGE_BYTES = 64L * 1024 * 1024
+    }
 }

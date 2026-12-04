@@ -17,17 +17,22 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 internal interface RouterJsonSource {
-    suspend fun load(pageUrl: String, awemeId: String): String
+    suspend fun load(pageUrl: String, awemeId: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS): String
+
+    companion object {
+        const val DEFAULT_TIMEOUT_MS = 20_000L
+    }
 }
 
 /**
  * 分享页的首屏 HTML 已经不再带 videoInfoRes。手机 WebView 执行页面自己的脚本后，
- * window._ROUTER_DATA 里才会出现 play_addr。这里只等数据出现，不解释字段。
+ * window._ROUTER_DATA 里才会出现作品数据。这里只等数据出现，不解释字段：
+ * 视频看 play_addr；纯图文没有 play_addr，看目标作品上非空的 images。
  */
 internal class WebViewRouterSource(private val webView: WebView) : RouterJsonSource {
     private val main = Handler(Looper.getMainLooper())
 
-    override suspend fun load(pageUrl: String, awemeId: String): String = suspendCancellableCoroutine { cont ->
+    override suspend fun load(pageUrl: String, awemeId: String, timeoutMs: Long): String = suspendCancellableCoroutine { cont ->
         val finished = AtomicBoolean(false)
         fun finishSuccess(json: String) {
             if (finished.compareAndSet(false, true) && cont.isActive) cont.resume(json)
@@ -71,18 +76,18 @@ internal class WebViewRouterSource(private val webView: WebView) : RouterJsonSou
                     }
                 }
                 val started = SystemClock.elapsedRealtime()
-                val script = readScript(awemeId)
+                val script = routerReadyScript(awemeId)
                 fun poll() {
                     if (finished.get() || !cont.isActive) return
-                    if (SystemClock.elapsedRealtime() - started > TIMEOUT_MS) {
+                    if (SystemClock.elapsedRealtime() - started > timeoutMs) {
                         finishError(
-                            ParseException("解析超时。页面没有返回视频数据，作品可能已删除、设为私密，或抖音改了页面。"),
+                            ParseException("解析超时。页面没有返回作品数据，作品可能已删除、设为私密，或抖音改了页面。"),
                         )
                         return
                     }
                     webView.evaluateJavascript(script) { raw ->
                         val json = decodeJsString(raw)
-                        if (json.contains("\"play_addr\"")) {
+                        if (json.isNotEmpty()) {
                             finishSuccess(json)
                         } else {
                             main.postDelayed({ poll() }, 400)
@@ -103,25 +108,44 @@ internal class WebViewRouterSource(private val webView: WebView) : RouterJsonSou
         }
     }
 
-    private fun readScript(awemeId: String): String {
-        require(awemeId.all { it.isDigit() }) { "aweme id" }
-        return """
-            (function(){
-              try {
-                if (!window._ROUTER_DATA) return "";
-                var s = JSON.stringify(window._ROUTER_DATA);
-                if (s.indexOf("\"$awemeId\"") < 0) return "";
-                if (s.indexOf("\"play_addr\"") < 0) return "";
-                return s;
-              } catch (e) { return ""; }
-            })()
-        """.trimIndent()
-    }
-
     companion object {
-        private const val TIMEOUT_MS = 20_000L
         const val TAG = "DouyinSave"
     }
+}
+
+/**
+ * 页面数据就绪时返回整个 _ROUTER_DATA 的 JSON，否则返回空串。就绪是指包含目标作品 id，并且
+ * 出现了 play_addr（视频，或带音乐 / 实况的图文），或者目标作品上有长度大于 0 的 images 数组
+ * （`"images":null` 和 `"images":[]` 都不算）。
+ */
+internal fun routerReadyScript(awemeId: String): String {
+    require(awemeId.isNotEmpty() && awemeId.all { it.isDigit() }) { "aweme id" }
+    return """
+        (function(){
+          try {
+            var root = window._ROUTER_DATA;
+            if (!root) return "";
+            var s = JSON.stringify(root);
+            if (s.indexOf("$awemeId") < 0) return "";
+            if (s.indexOf("\"play_addr\"") >= 0) return s;
+            var stack = [root], seen = 0;
+            while (stack.length && seen < 200000) {
+              var o = stack.pop(); seen++;
+              if (!o || typeof o !== "object") continue;
+              if (String(o.aweme_id) === "$awemeId") {
+                if (Array.isArray(o.images) && o.images.length > 0) return s;
+                var info = o.image_post_info;
+                if (info && Array.isArray(info.images) && info.images.length > 0) return s;
+              }
+              for (var k in o) {
+                var v = o[k];
+                if (v && typeof v === "object") stack.push(v);
+              }
+            }
+            return "";
+          } catch (e) { return ""; }
+        })()
+    """.trimIndent()
 }
 
 internal fun decodeJsString(raw: String?): String {

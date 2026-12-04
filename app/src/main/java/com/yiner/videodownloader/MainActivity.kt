@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                     onDownloadInput = { runWithStorage { viewModel.downloadInput() } },
                     onDownloadClipboard = { runWithStorage { viewModel.downloadClipboard() } },
                     onDismissClipboard = viewModel::dismissClipboard,
-                    onOpen = { openVideo(this@MainActivity, it) },
+                    onOpen = { openMedia(this@MainActivity, it) },
                     onCheckUpdate = { viewModel.checkForUpdate(manual = true) },
                     onUpdateUrl = viewModel::setUpdateUrl,
                     onCheckOnLaunch = viewModel::setCheckOnLaunch,
@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     onUndoDismissed = viewModel::undoDismissed,
                     onToggleChoice = viewModel::toggleChoice,
                     onToggleAllChoices = viewModel::toggleAllChoices,
+                    onInvertChoices = viewModel::invertChoices,
                     onConfirmChoices = { runWithStorage { viewModel.confirmChoices() } },
                     onDismissChoices = viewModel::dismissChoices,
                     onCancelDownload = viewModel::cancelDownload,
@@ -89,7 +90,8 @@ class MainActivity : ComponentActivity() {
                     onRetryDownload = { runWithStorage { viewModel.retryDownload() } },
                     onRetryHistory = { runWithStorage { viewModel.retryHistory(it) } },
                     onCopiedLink = viewModel::suppressOwnClipboard,
-                    onShare = { shareVideos(this@MainActivity, it) },
+                    onShare = { shareMedia(this@MainActivity, it) },
+                    onFilter = viewModel::setHistoryFilter,
                 )
                 InstallUpdateEffect()
             }

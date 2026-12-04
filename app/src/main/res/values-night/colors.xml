@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="app_background">#0E0E0D</color>
-    <color name="brand_accent">#FF8256</color>
+    <!-- 深海极光：深海黑曜石窗口底色。 -->
+    <color name="app_background">#060A14</color>
+    <color name="brand_accent">#1D86FF</color>
 </resources>

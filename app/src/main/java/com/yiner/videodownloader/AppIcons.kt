@@ -337,6 +337,48 @@ internal object AppIcons {
         }
     }
 
+    /** Picture frame with a sun and a mountain: 查看图片. */
+    val Photo: ImageVector by lazy {
+        strokeIcon("Photo") {
+            moveTo(6.25f, 4.5f)
+            lineTo(17.75f, 4.5f)
+            arcTo(1.75f, 1.75f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19.5f, 6.25f)
+            lineTo(19.5f, 17.75f)
+            arcTo(1.75f, 1.75f, 0f, isMoreThanHalf = false, isPositiveArc = true, 17.75f, 19.5f)
+            lineTo(6.25f, 19.5f)
+            arcTo(1.75f, 1.75f, 0f, isMoreThanHalf = false, isPositiveArc = true, 4.5f, 17.75f)
+            lineTo(4.5f, 6.25f)
+            arcTo(1.75f, 1.75f, 0f, isMoreThanHalf = false, isPositiveArc = true, 6.25f, 4.5f)
+            close()
+            moveTo(4.75f, 16.5f)
+            lineTo(9.25f, 12f)
+            lineTo(12.75f, 15.5f)
+            lineTo(15f, 13.25f)
+            lineTo(19.25f, 17.5f)
+            moveTo(15.25f, 8.25f)
+            arcTo(1.25f, 1.25f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.24f, 8.25f)
+            close()
+        }
+    }
+
+    /** Two stacked frames: a multi-image post. */
+    val Stack: ImageVector by lazy {
+        strokeIcon("Stack", strokeWidth = 2f) {
+            moveTo(8.5f, 8.5f)
+            lineTo(17.5f, 8.5f)
+            arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 19f, 10f)
+            lineTo(19f, 17.5f)
+            arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 17.5f, 19f)
+            lineTo(10f, 19f)
+            arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 8.5f, 17.5f)
+            close()
+            moveTo(5f, 15f)
+            lineTo(5f, 6.5f)
+            arcTo(1.5f, 1.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 6.5f, 5f)
+            lineTo(15f, 5f)
+        }
+    }
+
     private fun strokeIcon(
         name: String,
         strokeWidth: Float = 1.85f,

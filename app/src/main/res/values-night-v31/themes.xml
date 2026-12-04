@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.DouyinSave" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/system_neutral1_900</item>
-        <item name="android:colorBackground">@android:color/system_neutral1_900</item>
-        <item name="android:colorAccent">@android:color/system_accent1_200</item>
+        <item name="android:windowBackground">@color/app_background</item>
+        <item name="android:windowSplashScreenBackground">@color/app_background</item>
+        <item name="android:colorBackground">@color/app_background</item>
+        <item name="android:colorAccent">@color/brand_accent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>

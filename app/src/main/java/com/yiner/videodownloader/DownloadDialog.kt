@@ -1,19 +1,14 @@
 package com.yiner.videodownloader
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -21,17 +16,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 
 @Composable
 internal fun DownloadDialog(
     state: UiState,
     onCancel: () -> Unit,
     onHide: () -> Unit,
-    onPlay: (HistoryEntry) -> Unit,
+    onOpen: (HistoryEntry) -> Unit,
     onShare: (List<HistoryEntry>) -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
@@ -39,9 +34,25 @@ internal fun DownloadDialog(
     if (state.dialogHidden) return
     when (state.phase) {
         Phase.Working -> WorkingDialog(state, onCancel, onHide)
-        Phase.Success -> SuccessDialog(state, onPlay, onShare, onClose)
+        Phase.Success -> SuccessDialog(state, onOpen, onShare, onClose)
         Phase.Error -> FailureDialog(state, onRetry, onClose)
         else -> Unit
+    }
+}
+
+@Composable
+private fun DialogHeader(title: String, badge: @Composable () -> Unit, trailing: @Composable (() -> Unit)? = null) {
+    val palette = liquidPalette
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        badge()
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = palette.inkPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        trailing?.invoke()
     }
 }
 
@@ -51,50 +62,27 @@ private fun WorkingDialog(
     onCancel: () -> Unit,
     onHide: () -> Unit,
 ) {
-    val palette = studioPalette
+    val palette = liquidPalette
     val progress = state.progress
-    StudioDialog(
-        onDismissRequest = onHide,
-        accentStripeColor = palette.working,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(StudioRadii.md))
-                    .background(palette.workingContainer)
-                    .border(1.dp, palette.workingBorder, RoundedCornerShape(StudioRadii.md)),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.2.dp,
-                    color = palette.working,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "正在处理",
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.inkPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            if (progress != null) {
-                Text(
-                    text = "${(progress * 100).toInt()}%",
-                    style = StudioType.monoLabel,
-                    color = palette.working,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(StudioRadii.sm))
-                        .background(palette.workingContainer)
-                        .border(1.dp, palette.workingBorder, RoundedCornerShape(StudioRadii.sm))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
-            }
-        }
+    GlassDialog(onDismissRequest = onHide) {
+        DialogHeader(
+            title = "正在处理",
+            badge = {
+                Box(contentAlignment = Alignment.Center) {
+                    GlassIconBadge(icon = null, tint = palette.working.ink)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(19.dp),
+                        strokeWidth = 2.2.dp,
+                        color = palette.working.ink,
+                    )
+                }
+            },
+            trailing = if (progress != null) {
+                { StatusCapsule(tint = palette.working, label = "${(progress * 100).toInt()}%") }
+            } else {
+                null
+            },
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
@@ -102,32 +90,22 @@ private fun WorkingDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.inkSecondary,
             )
-            StudioProgressBar(
-                progress = progress,
-                color = palette.working,
-                trackColor = palette.surfaceWell,
-                height = 7.dp,
-            )
+            LiquidProgressBar(progress = progress, height = 8.dp)
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            StudioSecondaryButton(
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LiquidButton(
                 text = "取消",
+                kind = LiquidButtonKind.Glass,
                 onClick = onCancel,
                 modifier = Modifier.weight(1f),
-                height = 46.dp,
-                containerColor = Color.Transparent,
-                borderColor = palette.borderSubtle,
-                contentColor = palette.inkSecondary,
+                height = 48.dp,
             )
-            StudioPrimaryButton(
+            LiquidButton(
                 text = "后台下载",
                 onClick = onHide,
                 modifier = Modifier.weight(1.35f),
-                height = 46.dp,
+                height = 48.dp,
             )
         }
     }
@@ -136,34 +114,19 @@ private fun WorkingDialog(
 @Composable
 private fun SuccessDialog(
     state: UiState,
-    onPlay: (HistoryEntry) -> Unit,
+    onOpen: (HistoryEntry) -> Unit,
     onShare: (List<HistoryEntry>) -> Unit,
     onClose: () -> Unit,
 ) {
-    val saved = state.savedNow.filter { it.success && it.contentUri != null }
-    val palette = studioPalette
-    StudioDialog(
-        onDismissRequest = onClose,
-        accentStripeColor = palette.saved,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StudioIconBadge(
-                icon = AppIcons.CheckCircle,
-                containerColor = palette.savedContainer,
-                borderColor = palette.savedBorder,
-                contentColor = palette.saved,
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "下载完成",
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.inkPrimary,
-                modifier = Modifier.weight(1f),
-            )
-        }
+    val saved = state.savedNow.filter { it.success && it.savedUris.isNotEmpty() }
+    val images = saved.isNotEmpty() && saved.all { it.isImage }
+    val imageCount = saved.filter { it.isImage }.sumOf { it.savedUris.size }
+    val palette = liquidPalette
+    GlassDialog(onDismissRequest = onClose) {
+        DialogHeader(
+            title = "下载完成",
+            badge = { GlassIconBadge(icon = AppIcons.CheckCircle, tint = palette.saved.ink) },
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -171,7 +134,13 @@ private fun SuccessDialog(
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.inkPrimary,
             )
-            if (saved.size > 1) {
+            if (images && imageCount > 1) {
+                Text(
+                    text = "「查看图片」打开第 1 张，「分享」会带上全部 $imageCount 张。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.inkSecondary,
+                )
+            } else if (saved.size > 1) {
                 Text(
                     text = "共 ${saved.size} 个视频，播放打开第 1 个。",
                     style = MaterialTheme.typography.bodySmall,
@@ -180,24 +149,15 @@ private fun SuccessDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(StudioRadii.md))
-                        .background(palette.surfaceWell)
-                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(StudioRadii.md))
+                        .glassWell(palette, LiquidRadii.well)
                         .heightIn(max = 160.dp)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     saved.forEachIndexed { idx, entry ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "%02d".format(idx + 1),
-                                style = StudioType.monoCaption,
-                                color = palette.inkTertiary,
-                            )
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(text = "%02d".format(idx + 1), style = LiquidType.monoCaption, color = palette.inkTertiary)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = entry.title,
@@ -213,38 +173,31 @@ private fun SuccessDialog(
             }
         }
 
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            StudioPrimaryButton(
-                text = "播放",
-                icon = AppIcons.Play,
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LiquidButton(
+                text = if (images) "查看图片" else "播放",
+                icon = if (images) AppIcons.Photo else AppIcons.Play,
                 enabled = saved.isNotEmpty(),
-                onClick = { saved.firstOrNull()?.let(onPlay) },
+                onClick = { saved.firstOrNull()?.let(onOpen) },
                 modifier = Modifier.fillMaxWidth(),
-                height = 48.dp,
+                height = 50.dp,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                StudioSecondaryButton(
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiquidButton(
                     text = "分享",
                     icon = AppIcons.Share,
+                    kind = LiquidButtonKind.Glass,
                     enabled = saved.isNotEmpty(),
                     onClick = { onShare(saved) },
                     modifier = Modifier.weight(1f),
-                    height = 44.dp,
+                    height = 46.dp,
                 )
-                StudioSecondaryButton(
+                LiquidButton(
                     text = "完成",
+                    kind = LiquidButtonKind.Glass,
                     onClick = onClose,
                     modifier = Modifier.weight(1f),
-                    height = 44.dp,
-                    containerColor = Color.Transparent,
-                    borderColor = palette.borderSubtle,
-                    contentColor = palette.inkSecondary,
+                    height = 46.dp,
                 )
             }
         }
@@ -257,64 +210,37 @@ private fun FailureDialog(
     onRetry: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val palette = studioPalette
-    StudioDialog(
-        onDismissRequest = onClose,
-        accentStripeColor = palette.failed,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StudioIconBadge(
-                icon = AppIcons.AlertCircle,
-                containerColor = palette.failedContainer,
-                borderColor = palette.failedBorder,
-                contentColor = palette.failed,
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "下载失败",
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.inkPrimary,
-                modifier = Modifier.weight(1f),
-            )
-        }
+    val palette = liquidPalette
+    GlassDialog(onDismissRequest = onClose) {
+        DialogHeader(
+            title = "下载失败",
+            badge = { GlassIconBadge(icon = AppIcons.AlertCircle, tint = palette.failed.ink) },
+        )
 
-        Box(
+        Text(
+            text = state.status.ifBlank { "下载失败" },
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.inkPrimary,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(StudioRadii.md))
-                .background(palette.failedContainer.copy(alpha = 0.7f))
-                .border(1.dp, palette.failedBorder, RoundedCornerShape(StudioRadii.md))
+                .glassWell(palette, LiquidRadii.well)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            Text(
-                text = state.status.ifBlank { "下载失败" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = palette.inkPrimary,
-            )
-        }
+        )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            StudioSecondaryButton(
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LiquidButton(
                 text = "关闭",
+                kind = LiquidButtonKind.Glass,
                 onClick = onClose,
                 modifier = Modifier.weight(1f),
-                height = 46.dp,
-                containerColor = Color.Transparent,
-                borderColor = palette.borderSubtle,
-                contentColor = palette.inkSecondary,
+                height = 48.dp,
             )
-            StudioPrimaryButton(
+            LiquidButton(
                 text = "重试",
                 icon = AppIcons.Retry,
                 onClick = onRetry,
                 modifier = Modifier.weight(1.35f),
-                height = 46.dp,
+                height = 48.dp,
             )
         }
     }

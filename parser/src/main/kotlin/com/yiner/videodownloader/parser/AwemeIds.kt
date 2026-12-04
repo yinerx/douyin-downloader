@@ -11,5 +11,6 @@ object AwemeIds {
         return queryId.find(url)?.groupValues?.get(1)
     }
 
+    /** 链接指向图文页（note / slides）。用来决定先打开哪种分享页，不再拦截。 */
     fun isNoteOrSlides(url: String): Boolean = noteOrSlides.containsMatchIn(url)
 }

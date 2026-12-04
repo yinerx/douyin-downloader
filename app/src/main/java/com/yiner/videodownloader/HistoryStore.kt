@@ -18,7 +18,24 @@ internal data class HistoryEntry(
     val sourceUrl: String = "",
     /** 就地更新时用来认同一条记录。旧记录没有这个字段。 */
     val id: String = "",
-)
+    /** [MEDIA_VIDEO] 或 [MEDIA_IMAGE]。旧记录都是视频。 */
+    val mediaType: String = MEDIA_VIDEO,
+    /** 图文保存的张数；视频为 1。 */
+    val itemCount: Int = 1,
+    /** 图文一次保存多张时的全部 contentUri，用来一起分享。[contentUri] 是其中第一张。 */
+    val contentUris: List<String> = emptyList(),
+    /** 卡片左侧缩略图：图文是首张图的本地 URI，视频是封面地址（可能过期，界面会先取本地帧）。 */
+    val thumbnailUri: String? = null,
+) {
+    val isImage: Boolean get() = mediaType == MEDIA_IMAGE
+
+    /** 用系统应用打开或分享时要带上的全部文件。 */
+    val savedUris: List<String>
+        get() = contentUris.filter { it.isNotBlank() }.ifEmpty { listOfNotNull(contentUri?.takeIf { it.isNotBlank() }) }
+}
+
+internal const val MEDIA_VIDEO = "video"
+internal const val MEDIA_IMAGE = "image"
 
 internal class HistoryStore(private val file: File) {
     constructor(context: Context) : this(File(context.filesDir, "history.json"))
@@ -86,7 +103,11 @@ internal class HistoryStore(private val file: File) {
                     .put("contentUri", item.contentUri ?: "")
                     .put("platform", item.platform)
                     .put("sourceUrl", item.sourceUrl)
-                    .put("id", item.id),
+                    .put("id", item.id)
+                    .put("mediaType", item.mediaType)
+                    .put("itemCount", item.itemCount)
+                    .put("contentUris", JSONArray(item.contentUris))
+                    .put("thumbnailUri", item.thumbnailUri ?: ""),
             )
         }
         file.writeText(array.toString(2))
@@ -111,12 +132,21 @@ internal class HistoryStore(private val file: File) {
                             platform = item.optString("platform").ifBlank { "抖音" },
                             sourceUrl = item.optString("sourceUrl"),
                             id = item.optString("id"),
+                            mediaType = item.optString("mediaType").takeIf { it == MEDIA_IMAGE } ?: MEDIA_VIDEO,
+                            itemCount = item.optInt("itemCount", 1).coerceAtLeast(1),
+                            contentUris = item.optJSONArray("contentUris").strings(),
+                            thumbnailUri = item.optString("thumbnailUri").takeIf { it.isNotBlank() },
                         ),
                     )
                 }
             }
         }.getOrDefault(emptyList())
     }
+}
+
+private fun JSONArray?.strings(): List<String> {
+    if (this == null) return emptyList()
+    return (0 until length()).mapNotNull { optString(it).takeIf { value -> value.isNotBlank() } }
 }
 
 /** Order after undoing a delete; see [HistoryStore.restore]. Capped like [HistoryStore.add]. */

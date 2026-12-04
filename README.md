@@ -1,6 +1,6 @@
 # 视频下载
 
-个人自用的 Android 应用。从抖音分享里保存**没有抖音角标、没有片尾引流卡**的视频，也可以保存 X（Twitter）公开帖子里的视频和动图，写进手机相册。侧载到自己的手机即可，不打算上架应用商店。
+个人自用的 Android 应用。从抖音分享里保存**没有抖音角标、没有片尾引流卡**的视频，以及**图文作品的无水印原图**，也可以保存 X（Twitter）公开帖子里的视频和动图，写进手机相册。侧载到自己的手机即可，不打算上架应用商店。
 
 应用名是「视频下载」。从 1.2.0 起包名改为 `com.yiner.videodownloader`，和以前的「抖音无水印」（`app.douyin.save`）不是同一个应用，需要单独安装，旧的请自己卸载。界面是简体中文，同时处理抖音和 X。
 
@@ -17,6 +17,17 @@
 3. 应用会开始下载，界面上能看到进度。成功后提示已保存。
 
 如果分享面板里没有本应用：点「更多」或分享面板的编辑按钮，把「视频下载」打开。小米的分享面板有时要滑到底。
+
+### 抖音图文
+
+图文（抖音里左右滑动的多张图片，链接里是 `note` 或 `slides`）和视频一样分享或粘贴进来即可。
+
+1. 只有 1 张图时直接保存，不用再选。
+2. 有多张图时会弹出「选择要保存的图片」，列出每张的缩略图和序号，**默认全部选中**，直接点「保存所选（N）」就全存。也可以点掉不要的几张，或用「全选」「反选」。
+3. 下载时显示「正在下载第 4/9 张 (38%)」这样的进度，百分比是整批图片的总进度，可以「后台下载」或「取消」。中途失败或取消时，已经存进相册的几张会保留，并记一条下载记录。
+4. 保存的是无水印原图。图片格式按文件头判断（JPEG、PNG、WebP、GIF、HEIC 等），不是靠链接后缀猜的；下载到错误页或不完整的文件会换下一个地址重试。
+
+带背景音乐的图文仍然按图文保存图片，不会当成视频。
 
 ### 从 X 分享
 
@@ -37,15 +48,17 @@ Android 12 及以上在应用读取剪贴板时会弹出系统提示，这是系
 
 也可以把分享文案直接贴进输入框，再点「开始下载」。
 
-短链（`v.douyin.com`，包含下划线）、`www.douyin.com/video/数字`、`iesdouyin.com/share/video/数字`、带 `modal_id=` 的链接都可以。认不出来时会写出原因，例如不是抖音链接、作品已删除、或是图文。
+短链（`v.douyin.com`，包含下划线）、`www.douyin.com/video/数字`、`www.douyin.com/note/数字`、`iesdouyin.com/share/video/数字`、`iesdouyin.com/share/note/数字`、`/share/slides/数字`、带 `modal_id=` 的链接都可以。认不出来时会写出原因，例如不是抖音链接、作品已删除或设为私密。
 
 ### 文件在哪
 
 抖音视频保存到相册的 `DCIM/Douyin`，文件名是「标题_作品编号.mp4」。
 
+抖音图文也保存到 `DCIM/Douyin`，在系统相册的「图片」里。只有一张图时文件名是「标题_作品编号.jpg」；多张时加两位序号「标题_作品编号_01.jpg」「标题_作品编号_02.jpg」，相册里按顺序排。扩展名跟着实际格式走，可能是 `.jpg`、`.png`、`.webp` 等。序号是图片在原图文里的位置，只选了其中几张时序号不会重排。
+
 X 的视频保存到 `DCIM/X`，文件名是「作者_帖子ID.mp4」。同一条帖子里的第 2 个、第 3 个视频会加上 `_2`、`_3`。动图也存成 MP4。
 
-系统相册和 Google 相册一般会在「视频」里看到它们。小米相册如果没立刻出现，下拉刷新，或到「文件管理 → DCIM」查看对应文件夹。下载记录在应用里，每条前面有「抖音」或「X」。点「打开视频」用系统播放器打开。
+系统相册和 Google 相册一般会在「视频」里看到它们。小米相册如果没立刻出现，下拉刷新，或到「文件管理 → DCIM」查看对应文件夹。下载记录在应用里，每条左边是缩略图，下面标着「抖音 · 视频」「X · 视频」或「抖音」「图文 · 9张」。一条图文不管存了几张，只占一条记录。点视频用系统播放器打开；点图文用系统相册打开第 1 张，菜单里的「分享」会把这条图文的全部图片一起发出去。屏幕底部的悬浮栏可以在「全部」「视频」「图文」之间切换。
 
 ## 编译
 
@@ -61,6 +74,7 @@ sdk.dir=/你的/Android/Sdk
 
 ```bash
 ./gradlew :parser:test
+./gradlew :app:testDebugUnitTest
 ./gradlew assembleDebug
 ```
 
@@ -70,7 +84,7 @@ sdk.dir=/你的/Android/Sdk
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-解析逻辑在独立的 `:parser` 模块里，不依赖 Android，单元测试只跑这个模块。
+解析逻辑在独立的 `:parser` 模块里，不依赖 Android。`:app` 的单元测试用 Robolectric，覆盖下载记录的读写和旧版兼容、图片文件头识别和下载重试。
 
 ## 安装到小米手机
 
@@ -160,6 +174,15 @@ https://github.com/yinerx/douyin-downloader/releases/latest/download/latest.json
 
 不要把 `playwm` 放进候选。它有时比无水印文件更大，因为多了角标和片尾，按体积挑选会被选中。
 
+### 图文
+
+- 短链跳到 `/note/` 或 `/slides/` 时，先请求 `https://www.iesdouyin.com/share/note/{id}/`，再用 WebView 打开 `https://m.douyin.com/share/note/{id}/`；这一页超时或解析不出时换 `share/video/{id}/` 再试一次。普通视频链接反过来，先 video 页、后 note 页，因为抖音的短链在两种类型之间会互跳。
+- 纯图文的 `_ROUTER_DATA` 里没有 `play_addr`。WebView 轮询在出现 `play_addr`，**或者**目标作品上的 `images` 是长度大于 0 的数组时就算就绪（`"images":null` 和 `"images":[]` 都不算）。
+- `VideoInfoParser.parseMedia` 返回 `ResolvedVideo` 或 `ResolvedImagePost`。只要 `images` 里解析出至少一张图就按图文处理，即使同一个作品还带着背景音乐的 `video.play_addr`。也认 `image_post_info.images[].display_image`。
+- 每张图的候选地址来自 `url_list` 和 `download_url_list`，`http://` 升级为 `https://`（应用禁止明文流量），去重后 jpeg / png 排在 webp 前面，webp 留作兜底，heic / avif 最后。地址里带 `-water`、`_water`、`watermark`、`/wm/` 之类标记的是加了抖音水印的版本，直接丢掉。抖音的 `download_url_list` 往往就是带水印的那一份，所以不能无条件优先它。
+- 图片请求带手机 UA 和 `Referer: https://m.douyin.com/`，403 时去掉 Referer 再试。前 16 个字节必须是图片文件头，小于 1 KB 的不要。
+- 写相册用 `MediaStore.Images`（不是 Video 表），`RELATIVE_PATH` 为 `DCIM/Douyin`，写完才清掉 `IS_PENDING`；失败或取消会删掉那条半成品。Android 8–9 直接写文件，再用 `MediaScannerConnection` 通知相册；打开或分享这些 `file://` 文件时经 `FileProvider` 转成 `content://`。
+
 当天核对过的两条公开链接：
 
 - `https://v.douyin.com/J4IQiholWbo/` → 作品 `7624728488368732900`，uri `v0d00fg10000d787jq7og65p3g4j12r0`。`play` 1080p 约 26.8 MB，`play` 720p 约 15.5 MB，`playwm` 720p 约 17.4 MB。都是 `ftypisom`。
@@ -210,7 +233,7 @@ X 这边改 `parser/src/main/kotlin/app/douyin/save/parser/XLinks.kt` 和 `XPost
 
 ## 限制
 
-- 抖音只下载视频。图文、合集链接会提示不支持。X 只下载视频和动图，纯文字或只有图片的帖子会提示没有视频。
+- 抖音下载视频和图文的图片。图文里的实况照片只保存静态图，背景音乐不保存。合集链接不支持。X 只下载视频和动图，纯文字或只有图片的帖子会提示没有视频。
 - 一条 X 帖子有多个视频时，必须勾选后才下载。
 - 私密、已删除、或被风控拦住的作品会失败，并在界面上说明。X 被限流时也会说明，并先尝试备用接口。
 - 播放地址会过期，所以每次下载都重新解析，不把地址存下来。

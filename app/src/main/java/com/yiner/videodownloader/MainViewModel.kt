@@ -11,6 +11,10 @@ import com.yiner.videodownloader.parser.DouyinRequest
 import com.yiner.videodownloader.parser.ParseException
 import com.yiner.videodownloader.parser.Platform
 import com.yiner.videodownloader.parser.RemoteUpdate
+import com.yiner.videodownloader.parser.ResolvedDouyinMedia
+import com.yiner.videodownloader.parser.ResolvedImagePost
+import com.yiner.videodownloader.parser.ResolvedVideo
+import com.yiner.videodownloader.parser.DouyinImage
 import com.yiner.videodownloader.parser.ShareTextParser
 import com.yiner.videodownloader.parser.VideoInfoParser
 import com.yiner.videodownloader.parser.XLinks
@@ -40,12 +44,29 @@ internal enum class Phase { Idle, Working, Picking, Success, Error }
 
 internal data class ClipboardOffer(val rawText: String, val url: String, val platform: Platform)
 
-internal data class VideoChoice(
+/** 选择面板里的一项：X 帖子里的一个视频，或抖音图文里的一张图。 */
+internal data class MediaChoice(
     val index: Int,
     val title: String,
     val detail: String,
     val thumbnailUrl: String?,
 )
+
+/** 选择面板在选什么。X 多视频默认一个都不选；抖音图文默认全选。 */
+internal enum class PickerKind { XVideos, DouyinImages }
+
+/** 底部筛选栏的三个选项。 */
+internal enum class HistoryFilter(val label: String) {
+    All("全部"),
+    Video("视频"),
+    Image("图文"),
+}
+
+internal fun List<HistoryEntry>.filteredBy(filter: HistoryFilter): List<HistoryEntry> = when (filter) {
+    HistoryFilter.All -> this
+    HistoryFilter.Video -> filterNot { it.isImage }
+    HistoryFilter.Image -> filter { it.isImage }
+}
 
 internal data class UiState(
     val input: String = "",
@@ -62,8 +83,10 @@ internal data class UiState(
     val updateDownloading: Boolean = false,
     val updateProgress: Float? = null,
     val historyUndo: HistoryUndo? = null,
-    val choices: List<VideoChoice> = emptyList(),
+    val choices: List<MediaChoice> = emptyList(),
     val selected: Set<Int> = emptySet(),
+    val pickerKind: PickerKind = PickerKind.XVideos,
+    val historyFilter: HistoryFilter = HistoryFilter.All,
     val dialogHidden: Boolean = false,
     val savedNow: List<HistoryEntry> = emptyList(),
 )
@@ -88,6 +111,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val sharePage = HttpSharePage(client, http)
     private val xClient = XClient(client, http)
     private val downloader = VideoDownloader(downloadClient, http)
+    private val imageDownloader = ImageDownloader(downloadClient, http)
     private val gallery = GallerySaver(app, downloader)
     private val updater = AppUpdater(app, client)
     private val _installRequests = MutableSharedFlow<String>(extraBufferCapacity = 1)
@@ -114,12 +138,18 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Exact clipboard text this app just wrote. Ignored when the window regains focus. */
     private var ownClipboard: String? = null
     /** Failed row being retried. New results replace it instead of appending another line. */
+    // runId, updatingId and updatedOnce are read from download callbacks on Dispatchers.IO
+    // (the permit lambda and noteHistoryStatus), so writes on the main thread must be visible.
+    @Volatile
     private var updatingId: String? = null
     private var updatingPriorMessage: String? = null
+    @Volatile
     private var updatedOnce = false
     private var pendingX: XPost? = null
     private var pendingSources: XClient.Sources? = null
+    private var pendingImages: ResolvedImagePost? = null
     private var currentIsX = false
+    @Volatile
     private var runId = 0
     private var lastText = ""
 
@@ -178,6 +208,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (replaceId == null) updatingPriorMessage = null
         pendingX = null
         pendingSources = null
+        pendingImages = null
         currentIsX = false
         ignoredUrl = runCatching { ShareTextParser.extract(text).url }.getOrNull()
         _state.update {
@@ -204,6 +235,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
         job = null
         pendingX = null
         pendingSources = null
+        pendingImages = null
         if (!updatedOnce) restoreUpdatingRow() else {
             updatingId = null
             updatingPriorMessage = null
@@ -263,19 +295,46 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 反选：选中的取消，没选的选上。 */
+    fun invertChoices() {
+        if (_state.value.phase != Phase.Picking) return
+        _state.update { state ->
+            state.copy(selected = state.choices.map { it.index }.toSet() - state.selected)
+        }
+    }
+
+    fun setHistoryFilter(filter: HistoryFilter) {
+        _state.update { it.copy(historyFilter = filter) }
+    }
+
     fun confirmChoices() {
+        if (_state.value.phase != Phase.Picking) return
+        val imagePost = pendingImages
+        if (imagePost != null) {
+            val chosenImages = imagePost.images.filter { it.index in _state.value.selected }
+            if (chosenImages.isEmpty()) return
+            pendingImages = null
+            currentIsX = false
+            enterWorking("正在准备下载…")
+            launchWork { permit -> saveDouyinImages(imagePost, chosenImages, permit) }
+            return
+        }
         val post = pendingX ?: return
         val sources = pendingSources
-        if (_state.value.phase != Phase.Picking) return
         val chosen = post.videos.filter { it.index in _state.value.selected }
         if (chosen.isEmpty()) return
         pendingX = null
         pendingSources = null
         currentIsX = true
+        enterWorking("正在准备下载…")
+        launchWork { permit -> downloadWithFallback(sources, post, chosen, permit) }
+    }
+
+    private fun enterWorking(status: String) {
         _state.update {
             it.copy(
                 phase = Phase.Working,
-                status = "正在准备下载…",
+                status = status,
                 progress = null,
                 choices = emptyList(),
                 selected = emptySet(),
@@ -284,13 +343,13 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
                 savedNow = emptyList(),
             )
         }
-        launchWork { permit -> downloadWithFallback(sources, post, chosen, permit) }
     }
 
     fun dismissChoices() {
         if (_state.value.phase != Phase.Picking) return
         pendingX = null
         pendingSources = null
+        pendingImages = null
         if (!updatedOnce) restoreUpdatingRow() else {
             updatingId = null
             updatingPriorMessage = null
@@ -370,8 +429,9 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
                 phase = Phase.Picking,
                 status = "",
                 progress = null,
+                pickerKind = PickerKind.XVideos,
                 choices = post.videos.map { video ->
-                    VideoChoice(
+                    MediaChoice(
                         index = video.index,
                         title = "第 ${video.index} 个",
                         detail = choiceDetail(video),
@@ -457,6 +517,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
                 message = "已保存到相册",
                 uri = uri,
                 platform = "X",
+                thumbnailUri = video.thumbnailUrl,
             )
         }
         val status = if (saved.size == 1) {
@@ -483,31 +544,61 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (finalUrl.contains("jingxuan") || finalUrl.contains("web_video_404")) {
             throw ParseException("这个链接打不开，作品可能已删除或设为私密。")
         }
-        if (AwemeIds.isNoteOrSlides(url) || AwemeIds.isNoteOrSlides(finalUrl)) {
-            throw ParseException("这是图文或合集链接，当前只支持下载视频。")
-        }
+        val preferNote = AwemeIds.isNoteOrSlides(url) || AwemeIds.isNoteOrSlides(finalUrl)
         val awemeId = AwemeIds.fromUrl(finalUrl) ?: AwemeIds.fromUrl(url)
-            ?: throw ParseException("无法从链接中解析出作品编号。请确认是抖音视频分享链接。")
+            ?: throw ParseException("无法从链接中解析出作品编号。请确认是抖音视频或图文的分享链接。")
 
-        setWorking("正在获取无水印地址…")
+        setWorking(if (preferNote) "正在获取无水印原图…" else "正在获取无水印地址…")
+        when (val media = resolveDouyin(awemeId, preferNote, permit)) {
+            is ResolvedVideo -> saveDouyinVideo(media, permit)
+            is ResolvedImagePost -> if (media.images.size == 1) {
+                saveDouyinImages(media, media.images, permit)
+            } else {
+                offerImages(media)
+            }
+        }
+    }
+
+    /**
+     * 先试服务端渲染页；拿不到再用隐藏 WebView 打开手机分享页。链接是图文时先开 note 页，
+     * 否则先开 video 页；第一种页面超时或解析不出时换另一种，因为抖音的短链在两种类型之间会互跳。
+     */
+    private suspend fun resolveDouyin(
+        awemeId: String,
+        preferNote: Boolean,
+        permit: () -> Boolean,
+    ): ResolvedDouyinMedia {
+        val ssrPage = DouyinRequest.ssrPage(awemeId, preferNote)
         val httpPayload = withContext(Dispatchers.IO) {
-            runCatching { sharePage.fetch(awemeId, permit) }.getOrElse { error ->
+            runCatching { sharePage.fetch(ssrPage, permit) }.getOrElse { error ->
                 if (error is CancellationException) throw error
                 null
             }
         }
-        val fromPage = httpPayload?.let { runCatching { VideoInfoParser.parse(it, awemeId) }.getOrNull() }
-        val video = if (fromPage != null) {
-            Log.i(TAG, "source=ssr awemeId=$awemeId")
-            fromPage
-        } else {
-            setWorking("正在打开分享页…")
-            val source = routerSource ?: throw ParseException("界面还没准备好，请重试。")
-            val pageJson = source.load(DouyinRequest.mobileSharePage(awemeId), awemeId)
-            Log.i(TAG, "source=webview awemeId=$awemeId bytes=${pageJson.length}")
-            VideoInfoParser.parse(pageJson, awemeId)
+        httpPayload?.let { json -> runCatching { VideoInfoParser.parseMedia(json, awemeId) }.getOrNull() }?.let {
+            Log.i(TAG, "source=ssr page=$ssrPage awemeId=$awemeId")
+            return it
         }
 
+        val source = routerSource ?: throw ParseException("界面还没准备好，请重试。")
+        var firstFailure: ParseException? = null
+        DouyinRequest.mobilePages(awemeId, preferNote).forEachIndexed { attempt, page ->
+            if (!permit()) throw CancellationException("已取消")
+            setWorking(if (attempt == 0) "正在打开分享页…" else "正在换一种分享页…")
+            try {
+                val timeout = if (attempt == 0) RouterJsonSource.DEFAULT_TIMEOUT_MS else FALLBACK_PAGE_TIMEOUT_MS
+                val pageJson = source.load(page, awemeId, timeout)
+                Log.i(TAG, "source=webview page=$page awemeId=$awemeId bytes=${pageJson.length}")
+                return VideoInfoParser.parseMedia(pageJson, awemeId)
+            } catch (error: ParseException) {
+                Log.w(TAG, "page=$page failed: ${error.message}")
+                if (firstFailure == null) firstFailure = error
+            }
+        }
+        throw firstFailure ?: ParseException("没有拿到作品数据，请重试。")
+    }
+
+    private suspend fun saveDouyinVideo(video: ResolvedVideo, permit: () -> Boolean) {
         setWorking("正在选择清晰度…")
         val chosen = withContext(Dispatchers.IO) { downloader.select(video.downloadUrls, permit = permit) }
         Log.i(TAG, "uri=${video.videoUri} bytes=${chosen.totalBytes} play=${chosen.url.substringBefore('?')}")
@@ -538,6 +629,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
             author = video.author,
             message = "已保存到相册",
             uri = saved,
+            thumbnailUri = video.coverUrl,
         )
         _state.update {
             it.copy(
@@ -550,6 +642,116 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
     }
+
+    /** 多张图的图文先让用户勾选，默认全选，点一次就能全部保存。 */
+    private fun offerImages(post: ResolvedImagePost) {
+        pendingImages = post
+        _state.update {
+            it.copy(
+                phase = Phase.Picking,
+                status = "",
+                progress = null,
+                pickerKind = PickerKind.DouyinImages,
+                choices = post.images.map { image ->
+                    MediaChoice(
+                        index = image.index,
+                        title = "第 ${image.index} 张",
+                        detail = imageDetail(image),
+                        thumbnailUrl = image.urls.firstOrNull(),
+                    )
+                },
+                selected = post.images.map { image -> image.index }.toSet(),
+            )
+        }
+    }
+
+    /**
+     * 逐张下载并写进相册。整体进度 = (已完成张数 + 当前这张的进度) / 总张数。
+     * 中途失败或取消时，已经存进相册的几张仍记一条历史，不会白下。
+     */
+    private suspend fun saveDouyinImages(
+        post: ResolvedImagePost,
+        images: List<DouyinImage>,
+        permit: () -> Boolean,
+    ) {
+        val total = images.size
+        val saved = mutableListOf<String>()
+        var lastTick = 0L
+        try {
+            images.forEachIndexed { position, image ->
+                if (!permit()) throw CancellationException("已取消")
+                // One percentage everywhere: the overall progress of the whole batch, so the
+                // dialog capsule, the status text and the history row never disagree or jump back.
+                val step = if (total > 1) "正在下载第 ${position + 1}/$total 张" else "正在下载图片"
+                fun report(overall: Float) {
+                    val label = "$step (${(overall * 100).toInt()}%)"
+                    _state.update { it.copy(phase = Phase.Working, status = label, progress = overall) }
+                    noteHistoryStatus(label)
+                }
+                report(position.toFloat() / total)
+                val fetched = withContext(Dispatchers.IO) {
+                    imageDownloader.fetch(
+                        urls = image.urls,
+                        onProgress = { read, size ->
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastTick < 150) return@fetch
+                            lastTick = now
+                            val part = if (size > 0) (read.toFloat() / size).coerceIn(0f, 1f) else 0f
+                            report((position + part) / total)
+                        },
+                        permit = permit,
+                    )
+                }
+                val name = DownloadNames.douyinImageFileName(
+                    title = post.title,
+                    awemeId = post.awemeId,
+                    index = image.index,
+                    imageCount = post.images.size,
+                    extension = fetched.format.extension,
+                )
+                saved += withContext(Dispatchers.IO) {
+                    gallery.saveImage(name, fetched.format.mimeType, fetched.bytes, album = "Douyin", permit = permit)
+                }
+                Log.i(TAG, "image ${image.index}/${post.images.size} ${fetched.format} bytes=${fetched.bytes.size}")
+            }
+        } catch (error: Exception) {
+            if (saved.isEmpty()) throw error
+            recordImages(post, saved, "已保存 ${saved.size}/$total 张")
+            _state.update { it.copy(history = historyStore.load()) }
+            if (error is CancellationException || !permit()) throw error
+            val message = "已保存 ${saved.size}/$total 张，第 ${saved.size + 1} 张没有下载成功：${userMessage(error)}"
+            Log.w(TAG, message, error)
+            _state.update {
+                it.copy(phase = Phase.Error, status = message, progress = null, dialogHidden = false)
+            }
+            return
+        }
+        val entry = recordImages(post, saved, "已保存到相册")
+        _state.update {
+            it.copy(
+                phase = Phase.Success,
+                status = "已保存 ${saved.size} 张图片到相册（DCIM/Douyin）",
+                progress = 1f,
+                history = historyStore.load(),
+                savedNow = listOf(entry),
+                dialogHidden = false,
+            )
+        }
+    }
+
+    /** 一条图文无论存了几张，都只记一条历史，避免把 30 条上限刷满。 */
+    private fun recordImages(post: ResolvedImagePost, saved: List<String>, message: String): HistoryEntry = record(
+        success = true,
+        awemeId = post.awemeId,
+        title = post.title,
+        author = post.author,
+        message = message,
+        uri = saved.first(),
+        mediaType = MEDIA_IMAGE,
+        itemCount = saved.size,
+        contentUris = saved.toList(),
+        thumbnailUri = saved.first(),
+    )
 
     fun setCheckOnLaunch(enabled: Boolean) {
         prefs.setCheckOnLaunch(enabled)
@@ -716,6 +918,10 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
         message: String,
         uri: String?,
         platform: String = "抖音",
+        mediaType: String = MEDIA_VIDEO,
+        itemCount: Int = 1,
+        contentUris: List<String> = emptyList(),
+        thumbnailUri: String? = null,
     ): HistoryEntry {
         val sourceUrl = runCatching { ShareTextParser.extract(lastText).url }.getOrNull().orEmpty()
         val replacing = updatingId
@@ -731,6 +937,10 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
                     contentUri = if (success) uri else null,
                     platform = platform.ifBlank { old.platform },
                     sourceUrl = old.sourceUrl.ifBlank { sourceUrl },
+                    mediaType = if (success) mediaType else old.mediaType,
+                    itemCount = if (success) itemCount else old.itemCount,
+                    contentUris = if (success) contentUris else emptyList(),
+                    thumbnailUri = if (success) thumbnailUri else old.thumbnailUri,
                 )
             }
             if (updated != null) return updated
@@ -749,6 +959,10 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
             platform = platform,
             sourceUrl = sourceUrl,
             id = newHistoryId(),
+            mediaType = mediaType,
+            itemCount = itemCount,
+            contentUris = contentUris,
+            thumbnailUri = thumbnailUri,
         )
         historyStore.add(entry)
         return entry
@@ -758,6 +972,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "DouyinSave"
+        private const val FALLBACK_PAGE_TIMEOUT_MS = 12_000L
     }
 }
 
@@ -768,6 +983,12 @@ internal fun userMessage(error: Throwable, x: Boolean = false): String = when (e
     is SSLException -> if (x) "和 X 的安全连接失败，请检查网络。" else "和抖音的安全连接失败，请检查网络。"
     is IOException -> "网络中断，请重试。"
     else -> "下载失败：${error.message ?: error.javaClass.simpleName}"
+}
+
+private fun imageDetail(image: DouyinImage): String {
+    val width = image.width
+    val height = image.height
+    return if (width != null && height != null) "$width × $height" else "图片"
 }
 
 private fun choiceDetail(video: XVideo): String {

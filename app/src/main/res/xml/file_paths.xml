@@ -3,4 +3,9 @@
     <cache-path
         name="updates"
         path="updates/" />
+    <!-- Android 8–9 saves to DCIM/Douyin and DCIM/X as plain files; opening or sharing them
+         needs content:// URIs (file:// throws FileUriExposedException). -->
+    <external-path
+        name="dcim"
+        path="DCIM/" />
 </paths>

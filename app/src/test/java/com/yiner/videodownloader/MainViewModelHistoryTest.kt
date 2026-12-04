@@ -157,3 +157,119 @@ class MainViewModelHistoryTest {
         assertEquals(listOf(e(4), e(3)), history)
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MainViewModelMediaTest {
+    private lateinit var app: Application
+
+    private fun video(id: Int) = HistoryEntry("$id", "视频$id", "作者", id.toLong(), true, "已保存到相册", "content://media/video/$id", id = "v$id")
+
+    private fun post(id: Int, count: Int): HistoryEntry {
+        val uris = (1..count).map { "content://media/images/$id-$it" }
+        return HistoryEntry(
+            awemeId = "$id",
+            title = "图文$id",
+            author = "作者",
+            savedAt = id.toLong(),
+            success = true,
+            message = "已保存到相册",
+            contentUri = uris.first(),
+            id = "p$id",
+            mediaType = MEDIA_IMAGE,
+            itemCount = count,
+            contentUris = uris,
+            thumbnailUri = uris.first(),
+        )
+    }
+
+    private val failed = HistoryEntry("", "https://v.douyin.com/abc/", "", 9L, false, "下载失败", null, sourceUrl = "https://v.douyin.com/abc/", id = "f1")
+
+    @Before
+    fun setUp() {
+        app = RuntimeEnvironment.getApplication()
+        HistoryStore(app).remove(HistoryStore(app).load())
+        val store = HistoryStore(app)
+        listOf(video(1), post(2, 9), video(3), post(4, 1), failed).forEach(store::add)
+    }
+
+    @Test
+    fun filterSplitsVideosAndImagePosts() {
+        val all = HistoryStore(app).load()
+        assertEquals(5, all.filteredBy(HistoryFilter.All).size)
+        assertEquals(listOf("f1", "v3", "v1"), all.filteredBy(HistoryFilter.Video).map { it.id })
+        assertEquals(listOf("p4", "p2"), all.filteredBy(HistoryFilter.Image).map { it.id })
+    }
+
+    @Test
+    fun viewModelKeepsTheSelectedFilter() {
+        val vm = MainViewModel(app)
+        assertEquals(HistoryFilter.All, vm.state.value.historyFilter)
+        vm.setHistoryFilter(HistoryFilter.Image)
+        assertEquals(HistoryFilter.Image, vm.state.value.historyFilter)
+        assertEquals(listOf("p4", "p2"), vm.state.value.history.filteredBy(vm.state.value.historyFilter).map { it.id })
+    }
+
+    @Test
+    fun nineImagePostIsOneHistoryRowAndSharesEveryPicture() {
+        val rows = HistoryStore(app).load().filter { it.awemeId == "2" }
+        assertEquals(1, rows.size)
+        val row = rows.single()
+        assertEquals(9, row.itemCount)
+        assertEquals(9, row.savedUris.size)
+        assertEquals(row.contentUri, row.savedUris.first())
+        assertEquals("image/*", shareMimeType(listOf(row)))
+        assertEquals("video/mp4", shareMimeType(listOf(video(1))))
+        assertEquals("*/*", shareMimeType(listOf(row, video(1))))
+    }
+
+    @Test
+    fun deletingAnImagePostAndUndoingKeepsItsPictures() {
+        val vm = MainViewModel(app)
+        val target = vm.state.value.history.first { it.id == "p2" }
+        vm.deleteHistory(listOf(target))
+        assertTrue(vm.state.value.history.none { it.id == "p2" })
+        vm.undoDelete(vm.state.value.historyUndo!!.id)
+        assertEquals(target, vm.state.value.history.first { it.id == "p2" })
+    }
+
+    @Test
+    fun pickerActionsAreIgnoredOutsideThePicker() {
+        val vm = MainViewModel(app)
+        vm.invertChoices()
+        vm.toggleAllChoices()
+        vm.confirmChoices()
+        assertEquals(Phase.Idle, vm.state.value.phase)
+        assertTrue(vm.state.value.selected.isEmpty())
+    }
+
+    @Test
+    fun tagsDescribePlatformAndMediaType() {
+        assertEquals(listOf("抖音 · 视频"), mediaTags(video(1)))
+        assertEquals(listOf("X · 视频"), mediaTags(video(1).copy(platform = "X")))
+        assertEquals(listOf("抖音", "图文 · 9张"), mediaTags(post(2, 9)))
+        assertEquals(listOf("抖音"), mediaTags(failed))
+    }
+
+    @Test
+    fun legacyFileUrisAreOpenedThroughTheFileProvider() {
+        // On a device the public DCIM folder is <external storage>/DCIM. Robolectric puts it
+        // elsewhere, so build the device layout explicitly.
+        val dir = java.io.File(android.os.Environment.getExternalStorageDirectory(), "DCIM/Douyin")
+        dir.mkdirs()
+        val file = java.io.File(dir, "春天_7445285776618482979_01.jpg").apply { writeBytes(ByteArray(4)) }
+        val shared = shareableUri(app, android.net.Uri.fromFile(file).toString())
+        assertEquals("content", shared.scheme)
+        assertEquals("${app.packageName}.fileprovider", shared.authority)
+        // MediaStore URIs (Android 10+) are passed through untouched.
+        val store = "content://media/external/images/media/12"
+        assertEquals(store, shareableUri(app, store).toString())
+    }
+
+    @Test
+    fun rowProgressIsReadFromTheStatusMessage() {
+        assertEquals(0.38f, progressOf("正在下载第 4/9 张 (38%)")!!, 0.001f)
+        assertEquals(0.45f, progressOf("正在下载 45%")!!, 0.001f)
+        assertNull(progressOf("正在打开分享页…"))
+    }
+}

@@ -3,6 +3,8 @@ package com.yiner.videodownloader
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -157,5 +159,70 @@ class HistoryStoreTest {
         val before = file.readText()
         store.restore(store.load(), emptyList())
         assertEquals(before, file.readText())
+    }
+
+    @Test
+    fun oldHistoryWithoutMediaFieldsReadsAsSingleVideo() {
+        // Exactly what 1.2.9 wrote: no mediaType / itemCount / contentUris / thumbnailUri.
+        file.writeText(
+            """[{"awemeId":"7624728488368732900","title":"旧视频","author":"甲","savedAt":5,"success":true,
+                "message":"已保存到相册","contentUri":"content://media/external/video/media/9","platform":"抖音",
+                "sourceUrl":"https://v.douyin.com/J4IQiholWbo/","id":"row-9"}]""",
+        )
+        val old = store.load().single()
+        assertEquals(MEDIA_VIDEO, old.mediaType)
+        assertEquals(1, old.itemCount)
+        assertEquals(emptyList<String>(), old.contentUris)
+        assertNull(old.thumbnailUri)
+        assertFalse(old.isImage)
+        assertEquals(listOf("content://media/external/video/media/9"), old.savedUris)
+        assertEquals("row-9", old.id)
+        assertEquals("https://v.douyin.com/J4IQiholWbo/", old.sourceUrl)
+        // Rewriting keeps the old row intact next to a new one.
+        store.add(entry("2"))
+        assertEquals(old, HistoryStore(file).load().last())
+    }
+
+    @Test
+    fun imagePostRoundTripsAsOneRow() {
+        val uris = (1..9).map { "content://media/external/images/media/$it" }
+        val post = HistoryEntry(
+            awemeId = "7445285776618482979",
+            title = "春天的花",
+            author = "摄影师",
+            savedAt = 42L,
+            success = true,
+            message = "已保存到相册",
+            contentUri = uris.first(),
+            id = "post-1",
+            mediaType = MEDIA_IMAGE,
+            itemCount = 9,
+            contentUris = uris,
+            thumbnailUri = uris.first(),
+        )
+        store.add(post)
+        val loaded = HistoryStore(file).load().single()
+        assertEquals(post, loaded)
+        assertTrue(loaded.isImage)
+        assertEquals(uris, loaded.savedUris)
+    }
+
+    @Test
+    fun videoCoverThumbnailRoundTrips() {
+        store.add(entry("1").copy(thumbnailUri = "https://p3.douyinpic.com/cover.jpeg"))
+        assertEquals("https://p3.douyinpic.com/cover.jpeg", HistoryStore(file).load().single().thumbnailUri)
+    }
+
+    @Test
+    fun unknownMediaTypeAndBadCountFallBackSafely() {
+        file.writeText(
+            """[{"awemeId":"1","title":"x","savedAt":1,"success":true,"contentUri":"content://a",
+                "mediaType":"gallery","itemCount":0,"contentUris":["", "content://a"],"thumbnailUri":""}]""",
+        )
+        val loaded = store.load().single()
+        assertEquals(MEDIA_VIDEO, loaded.mediaType)
+        assertEquals(1, loaded.itemCount)
+        assertEquals(listOf("content://a"), loaded.contentUris)
+        assertNull(loaded.thumbnailUri)
     }
 }

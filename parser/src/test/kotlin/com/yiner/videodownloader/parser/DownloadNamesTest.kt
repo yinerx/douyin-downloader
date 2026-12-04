@@ -36,4 +36,38 @@ class DownloadNamesTest {
             DownloadNames.xFileName("   ", "1577719286659006464", index = 3, videoCount = 4),
         )
     }
+
+    @Test
+    fun singleImageHasNoIndex() {
+        assertEquals(
+            "春天_7445285776618482979.jpg",
+            DownloadNames.douyinImageFileName("春天", "7445285776618482979", index = 1, imageCount = 1, extension = "jpg"),
+        )
+    }
+
+    @Test
+    fun multipleImagesArePaddedToTwoDigits() {
+        assertEquals(
+            "春天 花_7445285776618482979_01.webp",
+            DownloadNames.douyinImageFileName("春天/花", "7445285776618482979", index = 1, imageCount = 9, extension = "webp"),
+        )
+        assertEquals(
+            "7445285776618482979_09.png",
+            DownloadNames.douyinImageFileName("  ", "7445285776618482979", index = 9, imageCount = 9, extension = ".PNG"),
+        )
+    }
+
+    @Test
+    fun paddingGrowsWithTheImageCount() {
+        assertEquals(
+            "a_7445285776618482979_007.gif",
+            DownloadNames.douyinImageFileName("a", "7445285776618482979", index = 7, imageCount = 120, extension = "gif"),
+        )
+    }
+
+    @Test
+    fun blankOrOddExtensionFallsBackToJpg() {
+        assertEquals("a_1234567890.jpg", DownloadNames.douyinImageFileName("a", "1234567890", 1, 1, "  "))
+        assertEquals("a_1234567890.heic", DownloadNames.douyinImageFileName("a", "1234567890", 1, 1, "he/ic"))
+    }
 }
