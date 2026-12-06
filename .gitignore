@@ -15,3 +15,8 @@ signing/
 keystore.properties
 *.jks
 *.keystore
+.nsh-cache/
+ui/.nsh/
+app/src/main/assets/nsh/
+*.nshpkg
+*.secret

@@ -34,7 +34,32 @@ jobs:
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
-          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
 
-      - name: Unit tests and debug APK
-        run: ./gradlew :parser:test assembleDebug --no-daemon
+      - name: Unit tests, NSH tests, and debug APK
+        run: ./gradlew :parser:test :app:nshTest assembleDebug --no-daemon
+
+      - name: Measure the debug APK
+        run: |
+          python3 - <<'PY'
+          import os, zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          size = os.path.getsize(apk)
+          with zipfile.ZipFile(apk) as z:
+              arm = [i for i in z.infolist() if "arm64-v8a" in i.filename]
+          arm_raw = sum(i.file_size for i in arm)
+          arm_zip = sum(i.compress_size for i in arm)
+          print(f"debug apk bytes {size}")
+          print(f"arm64 stored {arm_raw} compressed {arm_zip}")
+          for i in arm:
+              print(f"{i.filename} raw {i.file_size} zip {i.compress_size}")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nsh-spike-debug
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            .nsh-cache/v0.8.1/spike.nshpkg
+            .nsh-cache/v0.8.1/keys/root.pub
+          if-no-files-found: error

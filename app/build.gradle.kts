@@ -20,6 +20,7 @@ fun signingValue(property: String, env: String): String? {
 android {
     namespace = "com.yiner.videodownloader"
     compileSdk = 35
+    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "com.yiner.videodownloader"
@@ -30,6 +31,9 @@ android {
         val updateUrl = (project.findProperty("updateManifestUrl") as String?)
             ?: "https://github.com/yinerx/douyin-downloader/releases/latest/download/latest.json"
         buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -47,6 +51,10 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // 和正式版 1.3.0 并排安装。release 不加后缀。
+            applicationIdSuffix = ".nsh"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("stable")
@@ -72,6 +80,8 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/nshTrust"))
 }
 
 kotlin {
@@ -114,8 +124,47 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation(files(rootProject.file(".nsh-cache/v0.8.1/embed/nsh-dev.aar")))
+    releaseImplementation(files(rootProject.file(".nsh-cache/v0.8.1/embed/nsh.aar")))
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+}
+
+val nshBin = rootProject.file(".nsh-cache/v0.8.1/nsh/bin/nsh")
+
+tasks.register<Exec>("fetchNsh") {
+    commandLine("bash", rootProject.file("scripts/fetch-nsh.sh").absolutePath)
+}
+
+tasks.register<Exec>("buildNshBundle") {
+    dependsOn("fetchNsh")
+    workingDir = rootProject.projectDir
+    commandLine(nshBin.absolutePath, "build", "ui/App.tsx", "--release", "--out", "app/src/main/assets/nsh")
+}
+
+tasks.register<Exec>("nshTest") {
+    dependsOn("fetchNsh")
+    workingDir = rootProject.projectDir
+    commandLine(nshBin.absolutePath, "test", "ui")
+}
+
+tasks.register<Exec>("publishNshPackage") {
+    dependsOn("fetchNsh")
+    commandLine("bash", rootProject.file("scripts/publish-nsh-spike.sh").absolutePath)
+}
+
+tasks.register("pinNshRoot") {
+    dependsOn("publishNshPackage")
+    doLast {
+        val rootPub = rootProject.file(".nsh-cache/v0.8.1/keys/root.pub")
+        val out = layout.buildDirectory.dir("generated/nshTrust/nsh-trust").get().asFile
+        out.mkdirs()
+        rootPub.copyTo(out.resolve("root.pub"), overwrite = true)
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("buildNshBundle", "pinNshRoot")
 }
