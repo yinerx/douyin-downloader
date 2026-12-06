@@ -170,6 +170,77 @@ internal class GallerySaver(
         }
     }
 
+    /**
+     * 把宿主已经下到缓存里的文件写入 DCIM。kind 以 x 开头进 DCIM/X，其余进 DCIM/Douyin。
+     * 视频进 MediaStore.Video，图片进 MediaStore.Images。
+     */
+    fun importFile(file: File, displayName: String, kind: String): String {
+        val album = if (kind.startsWith("x")) "X" else "Douyin"
+        val mime = mimeFor(file, kind)
+        val name = displayName.ifBlank { file.name }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            importMediaStore(file, name, album, mime)
+        } else {
+            importLegacy(file, name, album, mime)
+        }
+    }
+
+    private fun mimeFor(file: File, kind: String): String {
+        val lower = file.name.lowercase()
+        return when {
+            kind.contains("image") && lower.endsWith(".png") -> "image/png"
+            kind.contains("image") && lower.endsWith(".webp") -> "image/webp"
+            kind.contains("image") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".gif") -> "image/gif"
+            else -> "video/mp4"
+        }
+    }
+
+    private fun importMediaStore(file: File, name: String, album: String, mime: String): String {
+        val video = mime.startsWith("video/")
+        val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val display = if (video) MediaStore.Video.Media.DISPLAY_NAME else MediaStore.Images.Media.DISPLAY_NAME
+        val mimeColumn = if (video) MediaStore.Video.Media.MIME_TYPE else MediaStore.Images.Media.MIME_TYPE
+        val relative = if (video) MediaStore.Video.Media.RELATIVE_PATH else MediaStore.Images.Media.RELATIVE_PATH
+        val pending = if (video) MediaStore.Video.Media.IS_PENDING else MediaStore.Images.Media.IS_PENDING
+        val added = if (video) MediaStore.Video.Media.DATE_ADDED else MediaStore.Images.Media.DATE_ADDED
+        val modified = if (video) MediaStore.Video.Media.DATE_MODIFIED else MediaStore.Images.Media.DATE_MODIFIED
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(display, name)
+            put(mimeColumn, mime)
+            put(relative, "${Environment.DIRECTORY_DCIM}/$album")
+            put(pending, 1)
+            val now = System.currentTimeMillis() / 1000
+            put(added, now)
+            put(modified, now)
+        }
+        val uri = resolver.insert(collection, values) ?: throw ParseException("无法写入相册。")
+        try {
+            resolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
+                ?: throw ParseException("无法写入相册。")
+            resolver.update(uri, ContentValues().apply { put(pending, 0) }, null, null)
+            return uri.toString()
+        } catch (error: Exception) {
+            resolver.delete(uri, null, null)
+            throw error
+        }
+    }
+
+    private fun importLegacy(file: File, name: String, album: String, mime: String): String {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM), album)
+        if (!dir.exists() && !dir.mkdirs()) throw ParseException("无法创建 DCIM/$album 目录。")
+        val dest = File(dir, name)
+        try {
+            file.inputStream().use { input -> dest.outputStream().use { input.copyTo(it) } }
+            MediaScannerConnection.scanFile(context, arrayOf(dest.absolutePath), arrayOf(mime), null)
+            return Uri.fromFile(dest).toString()
+        } catch (error: Exception) {
+            dest.delete()
+            throw error
+        }
+    }
+
     private fun writeChunks(bytes: ByteArray, output: OutputStream, permit: () -> Boolean) {
         var offset = 0
         while (offset < bytes.size) {

@@ -1,0 +1,34 @@
+{
+  "name": "视频下载",
+  "id": "com.yiner.videodownloader",
+  "version": "1.3.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {
+    "network": {
+      "hosts": ["*"]
+    },
+    "webview": {
+      "hosts": [
+        "*.douyin.com",
+        "douyin.com",
+        "*.iesdouyin.com",
+        "iesdouyin.com",
+        "*.douyinvod.com",
+        "*.bytecdn.com",
+        "*.snssdk.com",
+        "snssdk.com",
+        "*.amemv.com"
+      ]
+    },
+    "clipboard": true,
+    "share": true,
+    "host": [
+      "download.start",
+      "download.cancel",
+      "gallery.save",
+      "share",
+      "update.installApk"
+    ]
+  }
+}
