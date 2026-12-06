@@ -1,6 +1,6 @@
 # NSH 试验
 
-这一支把界面和解析移到 `ui/` 的 TSX，Android 工程只保留包名 `com.yiner.videodownloader`、原有签名，以及五个宿主函数。版本号仍是 1.3.0，不发布。
+这一支把界面和解析移到 `ui/` 的 TSX。Kotlin 的 namespace 仍是 `com.yiner.videodownloader`。release 的 applicationId 不变；debug 加后缀 `.nsh`，装出来是 `com.yiner.videodownloader.nsh`，桌面名称是「视频下载 NSH」，可以和正式版 1.3.0 并排安装。版本号仍是 1.3.0，不发布。
 
 ## 构建时公钥怎样进 APK
 
@@ -9,7 +9,7 @@
 `./gradlew assembleDebug` 会：
 
 1. 若密钥还不存在，运行 `nsh keygen` 生成 root 和 release 两把密钥。
-2. `nsh certify --apps com.yiner.videodownloader` 给 release 密钥出证。证书只允许签这个应用编号。
+2. `nsh certify --apps com.yiner.videodownloader --apps com.yiner.videodownloader.nsh` 给 release 密钥出证。证书允许签这两个应用编号。`nsh.json` 里的包编号仍是 `com.yiner.videodownloader`。NshTrust 核对的是这个编号，不是 Android 的 applicationId，所以 debug 这个 `.nsh` 应用用同一把根公钥就能打开这份包。
 3. `nsh publish` 写出 `.nsh-cache/v0.8.1/spike.nshpkg`。
 4. 把 `root.pub` 的那一行文本复制到 `app/build/generated/nshTrust/nsh-trust/root.pub`。这个目录是 assets 源目录，所以它会成为 APK 里的 `assets/nsh-trust/root.pub`。
 
@@ -22,7 +22,7 @@
 验签失败、文件不存在或公钥缺失时，界面会改跑 APK 里的 `assets/nsh`。
 
 ```sh
-adb push .nsh-cache/v0.8.1/spike.nshpkg /sdcard/Android/data/com.yiner.videodownloader/files/spike.nshpkg
+adb push .nsh-cache/v0.8.1/spike.nshpkg /sdcard/Android/data/com.yiner.videodownloader.nsh/files/spike.nshpkg
 ```
 
 也可以在启动 Intent 里加 extra `nshpkg`，值为本机文件路径。`MainActivity` 在界面线程之外调用 `NshTrust.openPackage`，成功后再 `NshView.runPackage`。

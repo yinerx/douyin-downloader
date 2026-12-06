@@ -51,6 +51,10 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // 和正式版 1.3.0 并排安装。release 不加后缀。
+            applicationIdSuffix = ".nsh"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("stable")

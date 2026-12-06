@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
             mapOf(
                 "sharedText" to (intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""),
                 "updateUrl" to BuildConfig.UPDATE_URL,
+                "applicationId" to packageName,
             ),
         )
         onBackPressedDispatcher.addCallback(

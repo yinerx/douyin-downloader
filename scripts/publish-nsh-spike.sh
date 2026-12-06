@@ -14,13 +14,14 @@ fi
 if [[ ! -f "$KEYS/release.secret" ]]; then
   "$NSH" keygen "$KEYS/release"
 fi
-if [[ ! -f "$KEYS/release.cert" ]]; then
-  "$NSH" certify \
-    --root "$KEYS/root.secret" \
-    --key "$KEYS/release.pub" \
-    --apps com.yiner.videodownloader \
-    --out "$KEYS/release.cert"
-fi
+# 每次按当前名单重写证书。NshTrust 核对的是包里的应用编号（nsh.json 的 id），
+# 不是 Android 的 applicationId。两个都写上，正式包和 debug 的 .nsh 包都能签。
+"$NSH" certify \
+  --root "$KEYS/root.secret" \
+  --key "$KEYS/release.pub" \
+  --apps com.yiner.videodownloader \
+  --apps com.yiner.videodownloader.nsh \
+  --out "$KEYS/release.cert"
 
 "$NSH" publish "$ROOT/ui/App.tsx" \
   --key "$KEYS/release.secret" \
