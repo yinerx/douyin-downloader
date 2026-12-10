@@ -79,4 +79,4 @@
 adb shell am start -n com.yiner.videodownloader/.ScreenshotActivity --es scene offer --ez dark false
 ```
 
-scene 可选 offer、idle、picker、images、working、done、failed、settings、update、empty；`--ei tier 26` 或 `31` 强制降级玻璃。
+scene 可选 offer、idle、picker、images、working、done、failed、settings、update、empty、menu；`--ei tier 26` 或 `31` 强制降级玻璃。
