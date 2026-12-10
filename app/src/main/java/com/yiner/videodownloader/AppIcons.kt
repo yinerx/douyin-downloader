@@ -379,6 +379,31 @@ internal object AppIcons {
         }
     }
 
+    val Back: ImageVector by lazy {
+        strokeIcon("Back", strokeWidth = 2.2f) {
+            moveTo(14.75f, 5.5f)
+            lineTo(8.25f, 12f)
+            lineTo(14.75f, 18.5f)
+        }
+    }
+
+    val ChevronDown: ImageVector by lazy {
+        strokeIcon("ChevronDown", strokeWidth = 2.2f) {
+            moveTo(7f, 9.75f)
+            lineTo(12f, 14.75f)
+            lineTo(17f, 9.75f)
+        }
+    }
+
+    val Close: ImageVector by lazy {
+        strokeIcon("Close", strokeWidth = 2.4f) {
+            moveTo(7.5f, 7.5f)
+            lineTo(16.5f, 16.5f)
+            moveTo(16.5f, 7.5f)
+            lineTo(7.5f, 16.5f)
+        }
+    }
+
     private fun strokeIcon(
         name: String,
         strokeWidth: Float = 1.85f,

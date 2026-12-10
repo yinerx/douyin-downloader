@@ -25,8 +25,8 @@ android {
         applicationId = "com.yiner.videodownloader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.3.0"
+        versionCode = 19
+        versionName = "1.3.1"
         val updateUrl = (project.findProperty("updateManifestUrl") as String?)
             ?: "https://github.com/yinerx/douyin-downloader/releases/latest/download/latest.json"
         buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")
@@ -65,6 +65,12 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all { test ->
+            // Opt-in G6 screenshots (G6ScreenshotTest): -Pg6Shots=<dir> [-Pg6Scenes=offer:false,...]
+            test.systemProperty("g6.shots", (project.findProperty("g6Shots") as String?).orEmpty())
+            test.systemProperty("g6.scenes", (project.findProperty("g6Scenes") as String?).orEmpty())
+            test.systemProperty("robolectric.screenshot.hwrdr.native", "true")
+        }
     }
 
     packaging {
