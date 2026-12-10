@@ -116,7 +116,7 @@ private const val UNDO_WINDOW_MS = 6_000L
 /**
  * G6「时间线输入」: a solid, date-grouped timeline of downloads and one floating Liquid Glass
  * capsule at the bottom. The capsule is the input and the only primary action; its round button
- * changes with the state (paste & download, download the clipboard link, cancel, open, retry).
+ * changes with the state (paste & download, download the clipboard link, cancel, share the saved file, retry).
  */
 @Composable
 internal fun HomeScreen(
@@ -256,7 +256,7 @@ internal fun HomeScreen(
                 onDownloadClipboard = onDownloadClipboard,
                 onDismissClipboard = onDismissClipboard,
                 onCancel = onCancelDownload,
-                onOpen = onOpen,
+                onShare = onShare,
                 onRetry = onRetryDownload,
                 onDismissResult = onDismissResult,
             )
@@ -347,7 +347,7 @@ private fun InputCapsule(
     onDownloadClipboard: () -> Unit,
     onDismissClipboard: () -> Unit,
     onCancel: () -> Unit,
-    onOpen: (HistoryEntry) -> Unit,
+    onShare: (List<HistoryEntry>) -> Unit,
     onRetry: () -> Unit,
     onDismissResult: () -> Unit,
 ) {
@@ -359,7 +359,8 @@ private fun InputCapsule(
     var editing by rememberSaveable { mutableStateOf(false) }
     var wantFocus by remember { mutableStateOf(false) }
     val mode = capsuleMode(state, editing)
-    val saved = state.savedNow.firstOrNull { it.success && it.savedUris.isNotEmpty() }
+    val savedList = state.savedNow.filter { it.success && it.savedUris.isNotEmpty() }
+    val saved = savedList.firstOrNull()
 
     fun startEditing() {
         when (mode) {
@@ -535,10 +536,10 @@ private fun InputCapsule(
                 goLabel = "取消下载"; goIcon = AppIcons.Close; go = onCancel
             }
             CapsuleMode.Done -> {
-                val images = saved?.isImage == true
-                goLabel = if (images) "查看图片" else "打开视频"
-                goIcon = if (images) AppIcons.Photo else AppIcons.Play
-                go = { saved?.let(onOpen) }
+                // After a save the round button shares the just-saved file(s) right away.
+                goLabel = "分享"
+                goIcon = AppIcons.Share
+                go = { if (savedList.isNotEmpty()) onShare(savedList) }
             }
             CapsuleMode.Failed -> {
                 goLabel = "重新下载"; goIcon = AppIcons.Retry; go = onRetry
