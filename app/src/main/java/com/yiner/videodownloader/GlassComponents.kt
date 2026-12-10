@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -65,6 +66,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -113,27 +116,6 @@ internal fun Modifier.pressScale(
             )
         }
     }
-}
-
-/** A Liquid Glass card that refracts [backdrop]. */
-@Composable
-internal fun GlassCard(
-    backdrop: LiquidBackdrop?,
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = LiquidRadii.card,
-    contentPadding: PaddingValues = PaddingValues(18.dp),
-    verticalSpacing: Dp = 14.dp,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val palette = liquidPalette
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .liquidGlass(palette, cornerRadius, backdrop)
-            .padding(contentPadding),
-        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-        content = content,
-    )
 }
 
 internal enum class LiquidButtonKind { Primary, Glass }
@@ -209,14 +191,14 @@ internal fun LiquidButton(
 }
 
 /** Sapphire CTA body. [amount] fades it into the clear disabled glass. */
-private fun DrawScope.drawTintedGlass(palette: LiquidPalette, amount: Float) {
+private fun DrawScope.drawTintedGlass(palette: LiquidPalette, amount: Float, glow: Boolean = true) {
     val radius = size.height / 2f
     val outline = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(radius))) }
     // Blue glow beneath.
-    if (amount > 0f) {
-        val glow = palette.ctaGlow.copy(alpha = palette.ctaGlow.alpha * amount)
+    if (amount > 0f && glow) {
+        val glowColor = palette.ctaGlow.copy(alpha = palette.ctaGlow.alpha * amount)
         drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color.Transparent, glow, Color.Transparent), startY = 0f, endY = size.height + 14.dp.toPx()),
+            brush = Brush.verticalGradient(listOf(Color.Transparent, glowColor, Color.Transparent), startY = 0f, endY = size.height + 14.dp.toPx()),
             topLeft = Offset(6.dp.toPx(), 5.dp.toPx()),
             size = Size(size.width - 12.dp.toPx(), size.height + 6.dp.toPx()),
             cornerRadius = CornerRadius(radius),
@@ -261,48 +243,6 @@ private fun DrawScope.drawTintedGlass(palette: LiquidPalette, amount: Float) {
     drawSpecularRim(palette, radius, strength = 1f)
 }
 
-/** Small clear-glass capsule chip, e.g. 「粘贴」/「清空」. */
-@Composable
-internal fun GlassChip(
-    icon: ImageVector?,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    emphasized: Boolean = false,
-    backdrop: LiquidBackdrop? = null,
-) {
-    val palette = liquidPalette
-    val interaction = remember { MutableInteractionSource() }
-    val fg = when {
-        !enabled -> palette.onDisabled
-        emphasized -> palette.accent
-        else -> palette.inkSecondary
-    }
-    Row(
-        modifier = modifier
-            .height(34.dp)
-            .pressScale(interaction, enabled = enabled)
-            .liquidGlass(palette, 17.dp, backdrop, GlassStyle.Clear)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(color = fg),
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(5.dp))
-        }
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = fg)
-    }
-}
-
 /** Round clear-glass icon button with a convex lens rim. */
 @Composable
 internal fun GlassIconButton(
@@ -331,264 +271,6 @@ internal fun GlassIconButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(imageVector = icon, contentDescription = contentDescription, tint = palette.inkPrimary, modifier = Modifier.size(iconSize))
-    }
-}
-
-/** Tinted liquid-glass status capsule: 已保存 / 下载中 / 失败. */
-@Composable
-internal fun StatusCapsule(
-    tint: StatusTint,
-    label: String,
-    modifier: Modifier = Modifier,
-    pulsing: Boolean = false,
-) {
-    val palette = liquidPalette
-    Row(
-        modifier = modifier
-            .height(24.dp)
-            .drawBehind {
-                val radius = size.height / 2f
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(tint.fillTop, tint.fillBottom)),
-                    cornerRadius = CornerRadius(radius),
-                )
-                if (palette.isDark) {
-                    val w = 1.dp.toPx()
-                    drawRoundRect(
-                        color = tint.rim,
-                        topLeft = Offset(w / 2, w / 2),
-                        size = Size(size.width - w, size.height - w),
-                        cornerRadius = CornerRadius(radius - w / 2),
-                        style = Stroke(w),
-                    )
-                } else {
-                    // Glassy top gloss on the saturated light-theme capsule.
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.30f), Color.Transparent),
-                            endY = size.height * 0.55f,
-                        ),
-                        topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
-                        size = Size(size.width - 2.dp.toPx(), size.height * 0.5f),
-                        cornerRadius = CornerRadius(radius),
-                    )
-                    drawSpecularRim(palette, radius, strength = 0.8f)
-                }
-            }
-            .padding(horizontal = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (pulsing) PulsingDot(color = tint.onFill, size = 5.dp)
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = tint.onFill, maxLines = 1)
-    }
-}
-
-/**
- * Liquid progress bar: recessed clear glass tube with a glowing gradient liquid column and a
- * bright meniscus at the leading edge. `null` progress sweeps an indeterminate slug.
- */
-@Composable
-internal fun LiquidProgressBar(
-    progress: Float?,
-    modifier: Modifier = Modifier,
-    height: Dp = 7.dp,
-) {
-    val palette = liquidPalette
-    val animated by animateFloatAsState(
-        targetValue = (progress ?: 0f).coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "liquidProgress",
-    )
-    val sweep = if (progress == null) {
-        val infinite = rememberInfiniteTransition(label = "liquidSweep")
-        infinite.animateFloat(
-            initialValue = -0.4f,
-            targetValue = 1.1f,
-            animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Restart),
-            label = "liquidSweepPosition",
-        ).value
-    } else {
-        null
-    }
-    Canvas(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height),
-    ) {
-        val r = size.height / 2f
-        // Recessed tube.
-        drawRoundRect(color = palette.wellFill.copy(alpha = palette.wellFill.alpha * 2.2f), cornerRadius = CornerRadius(r))
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(palette.wellShade, Color.Transparent), endY = size.height * 0.6f),
-            cornerRadius = CornerRadius(r),
-        )
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color.Transparent, palette.wellLight)),
-            cornerRadius = CornerRadius(r),
-            style = Stroke(0.75.dp.toPx()),
-        )
-        val (start, width) = if (sweep != null) {
-            sweep * size.width to size.width * 0.38f
-        } else {
-            0f to (size.width * animated).coerceAtLeast(size.height)
-        }
-        val left = start.coerceAtLeast(0f)
-        val right = (start + width).coerceAtMost(size.width)
-        if (right <= left) return@Canvas
-        val column = Size(right - left, size.height)
-        val liquid = Brush.horizontalGradient(listOf(palette.progressStart, palette.progressEnd), startX = 0f, endX = size.width)
-        // Glow.
-        drawRoundRect(
-            brush = liquid,
-            topLeft = Offset(left, -size.height * 0.35f),
-            size = Size(column.width, size.height * 1.7f),
-            cornerRadius = CornerRadius(r * 1.7f),
-            alpha = 0.22f,
-        )
-        drawRoundRect(brush = liquid, topLeft = Offset(left, 0f), size = column, cornerRadius = CornerRadius(r))
-        drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent), endY = size.height * 0.55f),
-            topLeft = Offset(left + r * 0.5f, size.height * 0.12f),
-            size = Size((column.width - r).coerceAtLeast(0f), size.height * 0.36f),
-            cornerRadius = CornerRadius(r),
-        )
-        // Meniscus glow point.
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color.White.copy(alpha = 0.9f), palette.progressStart.copy(alpha = 0.5f), Color.Transparent),
-                center = Offset(right - r, size.height / 2f),
-                radius = size.height * 1.3f,
-            ),
-            radius = size.height * 1.3f,
-            center = Offset(right - r, size.height / 2f),
-        )
-    }
-}
-
-/** Breathing live indicator. */
-@Composable
-internal fun PulsingDot(
-    color: Color,
-    size: Dp = 6.dp,
-    modifier: Modifier = Modifier,
-) {
-    val infinite = rememberInfiniteTransition(label = "pulse")
-    val alpha by infinite.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 850, easing = LinearEasing), RepeatMode.Reverse),
-        label = "pulseAlpha",
-    )
-    Canvas(modifier = modifier.size(size)) {
-        drawCircle(color = color.copy(alpha = color.alpha * alpha * 0.35f), radius = this.size.minDimension)
-        drawCircle(color = color.copy(alpha = color.alpha * alpha))
-    }
-}
-
-/** Round liquid check badge used in pickers. */
-@Composable
-internal fun GlassCheckBadge(
-    state: ToggleableState,
-    modifier: Modifier = Modifier,
-    size: Dp = 24.dp,
-) {
-    val palette = liquidPalette
-    val active = state != ToggleableState.Off
-    val fill by animateColorAsState(if (active) palette.accent else Color.Transparent, tween(150), label = "checkFill")
-    Box(
-        modifier = modifier
-            .size(size)
-            .drawBehind {
-                val r = this.size.minDimension / 2f
-                if (!active) drawCircle(Color.Black.copy(alpha = if (palette.isDark) 0.25f else 0.12f))
-                drawCircle(fill)
-                if (active) {
-                    drawCircle(
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent), endY = r),
-                        radius = r * 0.92f,
-                    )
-                }
-                drawSpecularRim(palette, r, strength = if (active) 1f else 1.2f)
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        when (state) {
-            ToggleableState.On -> Icon(AppIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.6f))
-            ToggleableState.Indeterminate -> Icon(AppIcons.Minus, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.6f))
-            ToggleableState.Off -> Unit
-        }
-    }
-}
-
-/** Circular glass badge with a tinted icon, used at the head of dialogs. */
-@Composable
-internal fun GlassIconBadge(
-    icon: ImageVector?,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    size: Dp = 42.dp,
-    iconSize: Dp = 21.dp,
-) {
-    val palette = liquidPalette
-    Box(
-        modifier = modifier
-            .size(size)
-            .drawBehind {
-                drawCircle(Brush.verticalGradient(listOf(tint.copy(alpha = 0.22f), tint.copy(alpha = 0.10f))))
-                drawSpecularRim(palette, this.size.minDimension / 2f)
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        if (icon != null) Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(iconSize))
-    }
-}
-
-/**
- * Recessed (concave) glass well for text fields and previews: darker body, inner top shade,
- * light lower lip. [focused] lights the rim with a liquid sky-blue line.
- */
-internal fun Modifier.glassWell(
-    palette: LiquidPalette,
-    cornerRadius: Dp = LiquidRadii.well,
-    focus: Float = 0f,
-): Modifier = drawBehind {
-    val r = cornerRadius.toPx().coerceAtMost(size.minDimension / 2f)
-    val outline = Path().apply { addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r))) }
-    clipPath(outline) {
-        drawRect(palette.wellFill)
-        drawRect(Brush.verticalGradient(listOf(palette.wellShade, Color.Transparent), endY = 14.dp.toPx()))
-    }
-    val w = 1.dp.toPx()
-    drawRoundRect(
-        brush = Brush.verticalGradient(listOf(palette.wellShade, palette.wellLight)),
-        topLeft = Offset(w / 2, w / 2),
-        size = Size(size.width - w, size.height - w),
-        cornerRadius = CornerRadius(r - w / 2),
-        style = Stroke(w),
-    )
-    if (focus > 0f) {
-        val glowWidth = 5.dp.toPx()
-        drawRoundRect(
-            color = palette.accent.copy(alpha = 0.16f * focus),
-            topLeft = Offset(-glowWidth / 2, -glowWidth / 2),
-            size = Size(size.width + glowWidth, size.height + glowWidth),
-            cornerRadius = CornerRadius(r + glowWidth / 2),
-            style = Stroke(glowWidth),
-        )
-        val line = 1.5.dp.toPx()
-        drawRoundRect(
-            brush = Brush.sweepGradient(
-                0f to palette.accent.copy(alpha = 0.7f * focus),
-                0.6f to palette.progressStart.copy(alpha = focus),
-                1f to palette.accent.copy(alpha = 0.7f * focus),
-                center = Offset(size.width / 2, size.height / 2),
-            ),
-            topLeft = Offset(line / 2, line / 2),
-            size = Size(size.width - line, size.height - line),
-            cornerRadius = CornerRadius(r - line / 2),
-            style = Stroke(line),
-        )
     }
 }
 
@@ -694,19 +376,97 @@ private fun SheetHandle() {
     }
 }
 
-/** Specular hairline divider: bright in the middle, fading to both ends. */
+/**
+ * The round green go button inside a glass capsule: tinted liquid glass with an arched top
+ * highlight. [ring] draws a progress ring around it while a download runs ([progress] null spins).
+ */
 @Composable
-internal fun GlassDivider(modifier: Modifier = Modifier) {
+internal fun GlassGoButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    ring: Boolean = false,
+    progress: Float? = null,
+    muted: Boolean = false,
+    size: Dp = 50.dp,
+) {
     val palette = liquidPalette
-    Canvas(
+    val interaction = remember { MutableInteractionSource() }
+    val tint by animateFloatAsState(if (enabled && !muted) 1f else 0f, tween(180), label = "goTint")
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pressScale(interaction, enabled = enabled, pressedScale = 0.92f)
+                .drawBehind {
+                    // Round button: a tight contact shadow instead of the capsule's long under-glow.
+                    drawCircle(Color.Black.copy(alpha = if (palette.isDark) 0.35f else 0.12f * tint + 0.04f), radius = this.size.minDimension / 2f + 1.dp.toPx(), center = center.copy(y = center.y + 1.5.dp.toPx()))
+                    drawTintedGlass(palette, tint, glow = false)
+                }
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = ripple(color = Color.White),
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics { this.contentDescription = contentDescription },
+            contentAlignment = Alignment.Center,
+        ) {
+            val fg = when {
+                muted -> palette.inkPrimary
+                enabled -> palette.onCta
+                else -> palette.onDisabled
+            }
+            if (busy) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.2.dp, color = fg)
+            } else {
+                Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (muted) 20.dp else 24.dp))
+            }
+        }
+        if (ring) {
+            val ringColor = palette.working.rim
+            if (progress != null) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxSize(),
+                    strokeWidth = 3.dp,
+                    color = ringColor,
+                    trackColor = Color.Transparent,
+                )
+            } else {
+                CircularProgressIndicator(modifier = Modifier.fillMaxSize(), strokeWidth = 3.dp, color = ringColor)
+            }
+        }
+    }
+}
+
+/** Round glass check used in pickers: clear glass when off, green tinted glass when on. */
+@Composable
+internal fun GlassCheck(checked: Boolean, modifier: Modifier = Modifier, size: Dp = 28.dp) {
+    val palette = liquidPalette
+    val tint by animateFloatAsState(if (checked) 1f else 0f, tween(150), label = "checkTint")
+    Box(
         modifier = modifier
-            .fillMaxWidth()
-            .height(1.dp),
+            .size(size)
+            .drawBehind {
+                val r = this.size.minDimension / 2f
+                if (tint < 1f) {
+                    drawCircle(Color.White.copy(alpha = (if (palette.isDark) 0.10f else 0.55f) * (1f - tint)))
+                    drawCircle(
+                        color = palette.inkTertiary.copy(alpha = 0.55f * (1f - tint)),
+                        radius = r - 0.75.dp.toPx(),
+                        style = Stroke(1.5.dp.toPx()),
+                    )
+                }
+                if (tint > 0f) drawTintedGlass(palette, tint, glow = false)
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        drawRect(
-            Brush.horizontalGradient(
-                listOf(Color.Transparent, palette.inkTertiary.copy(alpha = 0.28f), palette.rimBright.copy(alpha = 0.5f), Color.Transparent),
-            ),
-        )
+        if (checked) Icon(AppIcons.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.6f))
     }
 }

@@ -6,7 +6,6 @@ import android.graphics.Shader
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -14,18 +13,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -52,19 +51,21 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 /*
- * Liquid Glass engine.
+ * Liquid Glass engine (G6「时间线输入」).
  *
- *  ┌ LiquidAmbientBackdrop ─ static silk ribbons, recorded into the "ambient" backdrop layer
- *  ├ LazyColumn ─ cards use Modifier.liquidGlass(backdrop = ambient)
- *  │   (both recorded together into the "scene" backdrop layer)
- *  └ floating dock / snackbar ─ Modifier.liquidGlass(backdrop = scene)
+ *  ┌ content ─ solid timeline (no glass), recorded into the "scene" backdrop layer
+ *  └ glass controls (bottom input capsule, gear / back buttons, snackbar) ─
+ *      Modifier.liquidGlass(backdrop = scene): they float over the list and bend what scrolls by.
  *
  * Capture and glass never form a loop: a surface only samples a layer it is not drawn into.
- * On Android 13+ each surface re-draws the part of its backdrop that lies under it through an
- * AGSL RuntimeShader (rounded-box SDF lens refraction + chromatic dispersion at the bevel) chained
- * after a small blur. Below Android 13, without hardware acceleration, or if the shader fails to
- * compile, the surface paints a denser layered glass body instead. Both paths keep the
- * directional specular rim, the inner sheen, the cyan edge tint and the coloured ambient shadow.
+ * Tiers:
+ *  - Android 13+: each surface re-draws the slice of the backdrop under it through an AGSL
+ *    RuntimeShader (rounded-box SDF lens refraction + chromatic dispersion at the bevel) chained
+ *    after a small blur.
+ *  - Android 12: the same slice through a RenderEffect blur only (frosted, no lens).
+ *  - Android 8–11, no hardware acceleration, or a failed shader: a denser glass body.
+ * Every tier keeps the directional specular rim, the inner sheen and the soft ambient shadow, and
+ * the glass body is tinted thick enough that the text on it stays legible over any content.
  */
 
 /** A captured backdrop that glass surfaces can refract. */
@@ -85,7 +86,7 @@ internal fun rememberLiquidBackdrop(): LiquidBackdrop {
 
 /** Records this node's drawing into [backdrop] and then draws it normally. */
 internal fun Modifier.liquidBackdropSource(backdrop: LiquidBackdrop): Modifier =
-    if (!LiquidLens.supported) {
+    if (!LiquidLens.captureSupported) {
         this
     } else {
         this
@@ -250,13 +251,14 @@ private class LiquidGlassNode(
     /** Returns true when the refracted backdrop was painted. */
     private fun ContentDrawScope.drawRefraction(outline: Path, radius: Float): Boolean {
         val source = backdrop ?: return false
-        if (!LiquidLens.supported || style.refraction <= 0f) return false
+        if (!LiquidLens.captureSupported || style.refraction <= 0f) return false
         val me = coordinates ?: return false
         val origin = source.coordinates ?: return false
         if (!me.isAttached || !origin.isAttached) return false
         val hardware = runCatching { drawContext.canvas.nativeCanvas.isHardwareAccelerated }.getOrDefault(false)
         if (!hardware) return false
-        val effect = lensEffect(radius) ?: return false
+        // Android 13+: lens + blur. Android 12: blur only (no RuntimeShader), still frosted glass.
+        val effect = lensEffect(radius) ?: frostEffect() ?: return false
         val layer = lensLayer ?: requireGraphicsContext().createGraphicsLayer().also {
             // Clip to our own bounds so the offscreen buffer is card-sized, not the whole backdrop.
             it.clip = true
@@ -283,6 +285,19 @@ private class LiquidGlassNode(
             dispersion = 1.3.dp.toPx().coerceIn(0.8f, 4.5f),
             blur = if (style == GlassStyle.Lens) 2.dp.toPx() else 5.dp.toPx(),
         )
+    }
+
+    private var frost: androidx.compose.ui.graphics.RenderEffect? = null
+    private var frostRadius = -1f
+
+    private fun DrawScope.frostEffect(): androidx.compose.ui.graphics.RenderEffect? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val r = (if (style == GlassStyle.Lens) 3.dp else 9.dp).toPx()
+        if (frost == null || frostRadius != r) {
+            frost = BlurEffect(r, r, TileMode.Clamp)
+            frostRadius = r
+        }
+        return frost
     }
 
     private fun DrawScope.drawGlassBody(outline: Path, radius: Float, refracted: Boolean) {
@@ -476,7 +491,23 @@ internal class LiquidLens private constructor(private val impl: Any) {
 
         /** API 33+ and the shader has not failed before. */
         val supported: Boolean
-            get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !broken && !isRobolectric
+            get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !broken &&
+                forcedTier.let { if (it == null) !isRobolectric else it >= 33 }
+
+        /**
+         * Backdrop capture + RenderEffect blur work from Android 12. Below that, glass paints the
+         * denser fallback body over the solid content.
+         */
+        val captureSupported: Boolean
+            get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                forcedTier.let { if (it == null) !isRobolectric else it >= 31 }
+
+        /**
+         * Debug screenshots only: force a tier (26 = fallback, 31 = blur only, 33 = lens), also under
+         * Robolectric's native renderer. Never set in production code.
+         */
+        @Volatile
+        internal var forcedTier: Int? = null
 
         private val isRobolectric: Boolean = "robolectric" == Build.FINGERPRINT
 
@@ -537,86 +568,4 @@ internal class LiquidLens private constructor(private val impl: Any) {
             }
         """
     }
-}
-
-/**
- * The living colour the glass refracts: a static silk/aurora painting, so it costs one display
- * list and no per-frame work. 晴空琉璃 paints sky-cyan, lake-blue and lavender ribbons on glacier
- * white; 深海极光 paints aurora-cyan, cobalt and indigo ribbons on abyssal obsidian.
- */
-@Composable
-internal fun LiquidAmbientBackdrop(palette: LiquidPalette, modifier: Modifier = Modifier) {
-    Spacer(
-        modifier.drawWithCache {
-            val w = size.width
-            val h = size.height
-            // Gradients reject a zero radius: draw nothing until there is a real size.
-            if (w <= 0f || h <= 0f) return@drawWithCache onDrawBehind {}
-            val ribbons = ribbonPaths(w, h)
-            val base = Brush.verticalGradient(palette.canvas)
-            val glowA = Brush.radialGradient(
-                listOf(palette.ribbons[0].copy(alpha = palette.ribbons[0].alpha * 0.55f), Color.Transparent),
-                center = Offset(w * 0.92f, h * 0.06f),
-                radius = w * 0.75f,
-            )
-            val glowB = Brush.radialGradient(
-                listOf(palette.ribbons[2].copy(alpha = palette.ribbons[2].alpha * 0.7f), Color.Transparent),
-                center = Offset(w * 0.05f, h * 0.88f),
-                radius = w * 0.85f,
-            )
-            onDrawBehind {
-                drawRect(base)
-                drawRect(glowA)
-                drawRect(glowB)
-                ribbons.forEachIndexed { index, ribbon ->
-                    val color = palette.ribbons[index]
-                    val brush = Brush.linearGradient(
-                        colors = listOf(color.copy(alpha = color.alpha * 0.35f), color, color.copy(alpha = color.alpha * 0.55f)),
-                        start = Offset(0f, ribbon.startY),
-                        end = Offset(w, ribbon.endY),
-                    )
-                    // Feathered edge: stacked strokes, widest and faintest first.
-                    val passes = 7
-                    for (pass in 0 until passes) {
-                        val fraction = 1f - pass / passes.toFloat()
-                        drawPath(
-                            ribbon.path,
-                            brush = brush,
-                            alpha = 0.24f,
-                            style = Stroke(width = ribbon.width * fraction, cap = StrokeCap.Round),
-                        )
-                    }
-                    // Silk highlight threads riding on the ribbon.
-                    val silk = Brush.linearGradient(
-                        colors = listOf(Color.Transparent, palette.silk, Color.Transparent),
-                        start = Offset(0f, ribbon.startY),
-                        end = Offset(w, ribbon.endY),
-                    )
-                    translate(top = -ribbon.width * 0.16f) {
-                        drawPath(ribbon.path, silk, style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round))
-                    }
-                    translate(top = ribbon.width * 0.1f) {
-                        drawPath(ribbon.path, silk, alpha = 0.55f, style = Stroke(width = 0.9.dp.toPx(), cap = StrokeCap.Round))
-                    }
-                }
-            }
-        },
-    )
-}
-
-private class Ribbon(val path: Path, val width: Float, val startY: Float, val endY: Float)
-
-private fun ribbonPaths(w: Float, h: Float): List<Ribbon> {
-    fun ribbon(y0: Float, c1: Offset, c2: Offset, y1: Float, width: Float): Ribbon {
-        val path = Path().apply {
-            moveTo(-0.25f * w, y0 * h)
-            cubicTo(c1.x * w, c1.y * h, c2.x * w, c2.y * h, 1.25f * w, y1 * h)
-        }
-        return Ribbon(path, width * w, y0 * h, y1 * h)
-    }
-    return listOf(
-        ribbon(0.20f, Offset(0.30f, 0.40f), Offset(0.70f, -0.08f), 0.03f, 0.46f),
-        ribbon(0.64f, Offset(0.35f, 0.40f), Offset(0.66f, 0.80f), 0.36f, 0.40f),
-        ribbon(1.00f, Offset(0.40f, 0.74f), Offset(0.76f, 1.06f), 0.70f, 0.44f),
-    )
 }

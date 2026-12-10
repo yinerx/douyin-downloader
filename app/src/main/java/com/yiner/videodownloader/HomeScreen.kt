@@ -4,28 +4,20 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
-import android.util.LruCache
-import android.util.Size
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,13 +29,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -51,18 +42,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SnackbarDuration
@@ -72,60 +63,61 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import coil.compose.AsyncImage
 import com.yiner.videodownloader.parser.Platform
 import com.yiner.videodownloader.parser.RemoteUpdate
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
-private val ScreenPadding = 18.dp
-private val DockHeight = 52.dp
-private val DockGap = 14.dp
+private val ScreenPadding = 22.dp
+private val CapsuleHeight = 68.dp
+private val CapsuleGap = 12.dp
+private val TopBarHeight = 58.dp
 private const val UNDO_WINDOW_MS = 6_000L
 
+/**
+ * G6「时间线输入」: a solid, date-grouped timeline of downloads and one floating Liquid Glass
+ * capsule at the bottom. The capsule is the input and the only primary action; its round button
+ * changes with the state (paste & download, download the clipboard link, cancel, open, retry).
+ */
 @Composable
 internal fun HomeScreen(
     state: UiState,
@@ -144,159 +136,141 @@ internal fun HomeScreen(
     onUndoDelete: (Long) -> Unit = {},
     onUndoDismissed: (Long) -> Unit = {},
     onToggleChoice: (Int) -> Unit = {},
-    onToggleAllChoices: () -> Unit = {},
-    onInvertChoices: () -> Unit = {},
     onConfirmChoices: () -> Unit = {},
     onDismissChoices: () -> Unit = {},
     onCancelDownload: () -> Unit = {},
-    onHideDownload: () -> Unit = {},
-    onShowDownload: () -> Unit = {},
     onDismissResult: () -> Unit = {},
     onRetryDownload: () -> Unit = {},
     onRetryHistory: (HistoryEntry) -> Unit = {},
     onCopiedLink: (String) -> Unit = {},
     onShare: (List<HistoryEntry>) -> Unit = {},
     onFilter: (HistoryFilter) -> Unit = {},
+    startInSettings: Boolean = false,
 ) {
-    val busy = state.phase == Phase.Working
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(startInSettings) }
     val snackbar = remember { SnackbarHostState() }
     val palette = liquidPalette
-    // ambient = the silk painting only (refracted by cards inside the list);
-    // scene = painting + scrolling list (refracted by the floating dock and snackbar).
-    val ambient = rememberLiquidBackdrop()
+    // The solid timeline is recorded into [scene]; the glass controls float over it and bend it.
     val scene = rememberLiquidBackdrop()
     val bars = WindowInsets.systemBars.asPaddingValues()
     val visible = state.history.filteredBy(state.historyFilter)
+    val days = remember(visible) { timelineDays(visible) }
 
     // Deletes happen at once; this snackbar is the safety net. A newer delete restarts it.
     LaunchedEffect(state.historyUndo?.id) {
         val undo = state.historyUndo ?: return@LaunchedEffect
-        val result = withTimeoutOrNull(UNDO_WINDOW_MS) {
+        val result = kotlinx.coroutines.withTimeoutOrNull(UNDO_WINDOW_MS) {
             snackbar.showSnackbar(undo.message, actionLabel = "撤销", duration = SnackbarDuration.Indefinite)
         }
         if (result == SnackbarResult.ActionPerformed) onUndoDelete(undo.id) else onUndoDismissed(undo.id)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
+    Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .liquidBackdropSource(scene),
+                .liquidBackdropSource(scene)
+                .background(palette.background),
+            contentPadding = PaddingValues(
+                top = bars.calculateTopPadding() + TopBarHeight - 8.dp,
+                bottom = bars.calculateBottomPadding() + CapsuleGap + CapsuleHeight + 28.dp,
+            ),
         ) {
-            LiquidAmbientBackdrop(
-                palette = palette,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .liquidBackdropSource(ambient),
-            )
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = ScreenPadding,
-                    end = ScreenPadding,
-                    top = bars.calculateTopPadding() + 10.dp,
-                    bottom = bars.calculateBottomPadding() + DockGap + DockHeight + 38.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "header") {
-                    Header(backdrop = ambient, onOpenSettings = { showSettings = true })
-                }
-                item(key = "input") {
-                    InputCard(
-                        input = state.input,
-                        busy = busy,
-                        backdrop = ambient,
-                        onInput = onInput,
-                        onDownload = onDownloadInput,
-                    )
-                }
-                if (state.phase == Phase.Working && state.dialogHidden) {
-                    item(key = "background-download") {
-                        BackgroundDownloadBar(
-                            status = state.status,
-                            progress = state.progress,
-                            backdrop = ambient,
-                            onClick = onShowDownload,
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                }
-                item(key = "history-title") {
-                    SectionTitle(
-                        count = visible.size,
-                        onClear = when {
-                            visible.isEmpty() -> null
-                            state.historyFilter == HistoryFilter.All -> onClearHistory
-                            else -> ({ onDeleteHistory(visible) })
-                        },
-                        backdrop = ambient,
-                        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-                    )
-                }
-                if (visible.isEmpty()) {
-                    item(key = "history-empty") {
-                        EmptyHistory(
-                            text = when {
-                                state.history.isEmpty() -> "暂无下载记录"
-                                state.historyFilter == HistoryFilter.Image -> "暂无图文记录"
-                                else -> "暂无视频记录"
-                            },
-                        )
-                    }
-                } else {
-                    items(
-                        items = visible,
-                        key = { it.id.ifBlank { "${it.savedAt}-${it.awemeId}-${it.title}-${it.contentUri}" } },
-                    ) { entry ->
-                        HistoryRow(
-                            entry = entry,
-                            backdrop = ambient,
-                            onOpen = onOpen,
-                            onShare = { onShare(listOf(entry)) },
-                            onDelete = { onDeleteHistory(listOf(entry)) },
-                            onRetry = { onRetryHistory(entry) },
-                            onCopiedLink = onCopiedLink,
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                }
-                item(key = "footer") { Footer() }
+            item(key = "title") {
+                TimelineTitle(
+                    filter = state.historyFilter,
+                    onFilter = onFilter,
+                    onClear = when {
+                        visible.isEmpty() -> null
+                        state.historyFilter == HistoryFilter.All -> onClearHistory
+                        else -> ({ onDeleteHistory(visible) })
+                    },
+                )
             }
+            if (visible.isEmpty()) {
+                item(key = "empty") {
+                    EmptyHistory(
+                        text = when {
+                            state.history.isEmpty() -> "还没有下载记录"
+                            state.historyFilter == HistoryFilter.Image -> "还没有图文记录"
+                            else -> "还没有视频记录"
+                        },
+                    )
+                }
+            }
+            days.forEach { day ->
+                item(key = "day-${day.label}") { DayHeader(day.label, Modifier.animateItem()) }
+                items(
+                    items = day.entries,
+                    key = { it.id.ifBlank { "${it.savedAt}-${it.awemeId}-${it.title}-${it.contentUri}" } },
+                ) { entry ->
+                    TimelineRow(
+                        entry = entry,
+                        onOpen = onOpen,
+                        onShare = { onShare(listOf(entry)) },
+                        onDelete = { onDeleteHistory(listOf(entry)) },
+                        onRetry = { onRetryHistory(entry) },
+                        onCopiedLink = onCopiedLink,
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+            if (visible.isNotEmpty()) item(key = "footer") { Footer() }
         }
 
-        SnackbarHost(
-            hostState = snackbar,
+        TopScrollEdge(height = bars.calculateTopPadding() + 12.dp)
+
+        GlassIconButton(
+            icon = Icons.Filled.Settings,
+            contentDescription = "设置与更新",
+            onClick = { showSettings = true },
+            backdrop = scene,
+            size = 46.dp,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = bars.calculateTopPadding() + 6.dp, end = 16.dp),
+        )
+
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = ScreenPadding, end = ScreenPadding, bottom = DockGap + DockHeight + 12.dp),
-        ) { data ->
-            GlassSnackbar(
-                message = data.visuals.message,
-                action = data.visuals.actionLabel,
+                .imePadding()
+                .padding(start = 18.dp, end = 18.dp, bottom = CapsuleGap),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SnackbarHost(hostState = snackbar) { data ->
+                GlassSnackbar(
+                    message = data.visuals.message,
+                    action = data.visuals.actionLabel,
+                    backdrop = scene,
+                    onAction = { data.performAction() },
+                )
+            }
+            InputCapsule(
+                state = state,
                 backdrop = scene,
-                onAction = { data.performAction() },
+                onInput = onInput,
+                onDownloadInput = onDownloadInput,
+                onDownloadClipboard = onDownloadClipboard,
+                onDismissClipboard = onDismissClipboard,
+                onCancel = onCancelDownload,
+                onOpen = onOpen,
+                onRetry = onRetryDownload,
+                onDismissResult = onDismissResult,
             )
         }
 
-        FloatingFilterDock(
-            selected = state.historyFilter,
-            onSelect = onFilter,
-            backdrop = scene,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = DockGap),
-        )
-    }
-
-    if (showSettings) {
-        GlassSheet(onDismissRequest = { showSettings = false }) {
-            SettingsSheet(
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
+        ) {
+            SettingsPage(
                 state = state,
-                busy = busy,
+                busy = state.phase == Phase.Working,
+                onBack = { showSettings = false },
                 onCheckUpdate = onCheckUpdate,
                 onUpdateUrl = onUpdateUrl,
                 onCheckOnLaunch = onCheckOnLaunch,
@@ -304,45 +278,23 @@ internal fun HomeScreen(
         }
     }
 
-    val clipboardOffer = state.clipboard
-    if (clipboardOffer != null) {
-        ClipboardPromptDialog(
-            title = if (clipboardOffer.platform == Platform.X) "发现剪贴板里的 X 链接" else "发现剪贴板里的抖音链接",
-            url = clipboardOffer.url,
-            enabled = !busy,
-            onDownload = onDownloadClipboard,
-            onDismiss = onDismissClipboard,
-        )
-    }
-
-    DownloadDialog(
-        state = state,
-        onCancel = onCancelDownload,
-        onHide = onHideDownload,
-        onOpen = onOpen,
-        onShare = onShare,
-        onRetry = onRetryDownload,
-        onClose = onDismissResult,
-    )
-
     if (state.phase == Phase.Picking && state.choices.isNotEmpty()) {
         MediaPickerSheet(
             kind = state.pickerKind,
             choices = state.choices,
             selected = state.selected,
             onToggle = onToggleChoice,
-            onToggleAll = onToggleAllChoices,
-            onInvert = onInvertChoices,
             onConfirm = onConfirmChoices,
             onDismiss = onDismissChoices,
         )
     }
 
-    val offer = state.updateOffer
-    // A found update takes over from the settings sheet.
-    LaunchedEffect(offer != null, state.phase) {
-        if (offer != null || state.phase == Phase.Picking) showSettings = false
+    // A share that arrives while the settings page is open goes straight to the picker.
+    LaunchedEffect(state.phase) {
+        if (state.phase == Phase.Picking) showSettings = false
     }
+
+    val offer = state.updateOffer
     if (offer != null) {
         UpdateDialog(
             offer = offer,
@@ -355,324 +307,364 @@ internal fun HomeScreen(
     }
 }
 
-// ───────────────────────── Header ─────────────────────────
+/** Content fades under the status bar instead of colliding with it (iOS scroll-edge effect). */
+@Composable
+private fun TopScrollEdge(height: androidx.compose.ui.unit.Dp) {
+    val palette = liquidPalette
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(
+                Brush.verticalGradient(
+                    0f to palette.background,
+                    0.6f to palette.background.copy(alpha = 0.85f),
+                    1f to palette.background.copy(alpha = 0f),
+                ),
+            ),
+    )
+}
+
+// ───────────────────────── Bottom input capsule ─────────────────────────
+
+internal enum class CapsuleMode { Idle, Offer, Editing, Working, Done, Failed }
+
+internal fun capsuleMode(state: UiState, editing: Boolean): CapsuleMode = when {
+    state.phase == Phase.Working -> CapsuleMode.Working
+    state.clipboard != null && !editing -> CapsuleMode.Offer
+    state.phase == Phase.Success -> CapsuleMode.Done
+    state.phase == Phase.Error -> CapsuleMode.Failed
+    editing || state.input.isNotBlank() -> CapsuleMode.Editing
+    else -> CapsuleMode.Idle
+}
 
 @Composable
-private fun Header(backdrop: LiquidBackdrop, onOpenSettings: () -> Unit) {
+private fun InputCapsule(
+    state: UiState,
+    backdrop: LiquidBackdrop,
+    onInput: (String) -> Unit,
+    onDownloadInput: () -> Unit,
+    onDownloadClipboard: () -> Unit,
+    onDismissClipboard: () -> Unit,
+    onCancel: () -> Unit,
+    onOpen: (HistoryEntry) -> Unit,
+    onRetry: () -> Unit,
+    onDismissResult: () -> Unit,
+) {
     val palette = liquidPalette
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
+    val focus = remember { FocusRequester() }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var wantFocus by remember { mutableStateOf(false) }
+    val mode = capsuleMode(state, editing)
+    val saved = state.savedNow.firstOrNull { it.success && it.savedUris.isNotEmpty() }
+
+    fun startEditing() {
+        when (mode) {
+            CapsuleMode.Offer -> onDismissClipboard()
+            CapsuleMode.Done, CapsuleMode.Failed -> {
+                onDismissResult()
+                onInput("")
+            }
+            else -> Unit
+        }
+        editing = true
+        wantFocus = true
+    }
+
+    fun pasteAndDownload() {
+        val text = clipboard.getText()?.text.orEmpty()
+        if (text.isBlank()) {
+            Toast.makeText(context, "剪贴板里没有链接，先去抖音或 X 复制一下", Toast.LENGTH_SHORT).show()
+            return
+        }
+        onInput(text)
+        onDownloadInput()
+    }
+
+    LaunchedEffect(wantFocus, mode) {
+        if (wantFocus && mode == CapsuleMode.Editing) {
+            focus.requestFocus()
+            wantFocus = false
+        }
+    }
+    // A finished or cancelled run leaves the input as it was; the capsule goes back to idle.
+    LaunchedEffect(state.phase) {
+        if (state.phase == Phase.Working) {
+            editing = false
+            focusManager.clearFocus()
+        }
+    }
+
+    val small: String?
+    val smallColor: Color
+    when (mode) {
+        CapsuleMode.Idle -> {
+            small = "读取剪贴板里的抖音或 X 链接"
+            smallColor = palette.inkSecondary
+        }
+        CapsuleMode.Offer -> {
+            small = if (state.clipboard?.platform == Platform.X) "发现剪贴板里的 X 链接" else "发现剪贴板里的抖音链接"
+            smallColor = palette.inkSecondary
+        }
+        CapsuleMode.Editing -> {
+            small = null
+            smallColor = palette.inkSecondary
+        }
+        CapsuleMode.Working -> {
+            small = "下载中"
+            smallColor = palette.working.ink
+        }
+        CapsuleMode.Done -> {
+            small = "已保存到相册"
+            smallColor = palette.saved.ink
+        }
+        CapsuleMode.Failed -> {
+            small = "没有下载成功"
+            smallColor = palette.failed.ink
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 6.dp),
+            .heightIn(min = CapsuleHeight)
+            .liquidGlass(palette, CapsuleHeight / 2, backdrop)
+            .padding(start = 22.dp, end = 9.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BrandIcon(size = 48.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.displaySmall,
-                color = palette.inkPrimary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "抖音视频 · 图文 · X",
-                style = MaterialTheme.typography.bodySmall,
-                color = palette.inkSecondary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        GlassIconButton(
-            icon = Icons.Filled.Settings,
-            contentDescription = "设置与更新",
-            onClick = onOpenSettings,
-            backdrop = backdrop,
-        )
-    }
-}
-
-/** The kangaroo brand icon in a glass frame with a soft shadow. */
-@Composable
-private fun BrandIcon(size: androidx.compose.ui.unit.Dp) {
-    val palette = liquidPalette
-    val radius = 13.dp * (size / 48.dp)
-    Box(
-        modifier = Modifier
-            .size(size)
-            .liquidGlass(palette, radius, style = GlassStyle.Clear),
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_brand),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(radius))
-                .drawWithContent {
-                    drawContent()
-                    drawSpecularRim(palette, radius.toPx())
-                },
-        )
-    }
-}
-
-// ───────────────────────── Clipboard Dialog ─────────────────────────
-
-@Composable
-private fun ClipboardPromptDialog(
-    title: String,
-    url: String,
-    enabled: Boolean,
-    onDownload: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val palette = liquidPalette
-    GlassDialog(onDismissRequest = onDismiss) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            GlassIconBadge(icon = AppIcons.Link, tint = palette.accent)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = palette.inkPrimary,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        Text(
-            text = url,
-            style = LiquidType.monoUrl,
-            color = palette.inkSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassWell(palette)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        )
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LiquidButton(
-                text = "忽略",
-                kind = LiquidButtonKind.Glass,
-                enabled = enabled,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-                height = 48.dp,
-            )
-            LiquidButton(
-                text = "立即下载",
-                icon = AppIcons.Download,
-                enabled = enabled,
-                onClick = onDownload,
-                modifier = Modifier.weight(1.45f),
-                height = 48.dp,
-            )
-        }
-    }
-}
-
-// ───────────────────────── Input Workbench ─────────────────────────
-
-@Composable
-private fun InputCard(
-    input: String,
-    busy: Boolean,
-    backdrop: LiquidBackdrop,
-    onInput: (String) -> Unit,
-    onDownload: () -> Unit,
-) {
-    val palette = liquidPalette
-    val clipboard = LocalClipboardManager.current
-    var focused by remember { mutableStateOf(false) }
-    val focus by animateFloatAsState(if (focused) 1f else 0f, tween(200), label = "inputFocus")
-
-    GlassCard(backdrop = backdrop) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "粘贴分享链接",
-                style = MaterialTheme.typography.titleMedium,
-                color = palette.inkPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            AnimatedContent(
-                targetState = input.isEmpty(),
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                label = "inputQuickAction",
-            ) { isEmpty ->
-                if (isEmpty) {
-                    GlassChip(
-                        icon = AppIcons.Paste,
-                        label = "粘贴",
-                        emphasized = true,
-                        enabled = !busy,
-                        onClick = {
-                            val text = clipboard.getText()?.text.orEmpty()
-                            if (text.isNotBlank()) onInput(text)
+                .weight(1f)
+                .then(
+                    if (mode == CapsuleMode.Editing || mode == CapsuleMode.Working) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClickLabel = "输入链接", role = Role.Button) { startEditing() }
+                    },
+                ),
+        ) {
+            if (mode == CapsuleMode.Editing) {
+                BasicTextField(
+                    value = state.input,
+                    onValueChange = onInput,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.inkPrimary, fontWeight = FontWeight.Medium),
+                    cursorBrush = SolidColor(palette.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = {
+                        if (state.input.isNotBlank()) onDownloadInput()
+                    }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                        .onFocusChanged { if (!it.isFocused && state.input.isBlank()) editing = false }
+                        .semantics { contentDescription = "抖音或 X 链接" },
+                    decorationBox = { inner ->
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            if (state.input.isEmpty()) {
+                                Text(
+                                    text = "粘贴抖音或 X 链接",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.inkTertiary,
+                                    maxLines = 1,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    if (small != null) {
+                        Text(
+                            text = small,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = smallColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val big = when (mode) {
+                        CapsuleMode.Idle -> "粘贴并下载"
+                        CapsuleMode.Offer -> state.clipboard?.url?.removePrefix("https://")?.removePrefix("http://").orEmpty()
+                        CapsuleMode.Working -> state.status.ifBlank { "正在处理…" }
+                        CapsuleMode.Done -> saved?.title?.takeIf { it.isNotBlank() } ?: state.status
+                        CapsuleMode.Failed -> state.status.ifBlank { "下载失败" }
+                        CapsuleMode.Editing -> ""
+                    }
+                    Text(
+                        text = big,
+                        style = if (mode == CapsuleMode.Offer) {
+                            LiquidType.monoUrl.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        } else {
+                            MaterialTheme.typography.titleSmall.copy(fontSize = 15.5.sp)
                         },
-                    )
-                } else {
-                    GlassChip(
-                        icon = AppIcons.Clear,
-                        label = "清空",
-                        enabled = !busy,
-                        onClick = { onInput("") },
+                        color = palette.inkPrimary,
+                        maxLines = if (mode == CapsuleMode.Failed) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 68.dp)
-                .glassWell(palette, LiquidRadii.well, focus)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            BasicTextField(
-                value = input,
-                onValueChange = onInput,
-                enabled = !busy,
-                minLines = 2,
-                maxLines = 5,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.inkPrimary),
-                cursorBrush = SolidColor(palette.accent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { focused = it.isFocused },
-                decorationBox = { innerTextField ->
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        if (input.isEmpty()) {
-                            Text(
-                                text = "粘贴抖音或 X 链接（支持视频与图文）",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.inkTertiary,
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
-            )
+        Spacer(Modifier.width(12.dp))
+        val goLabel: String
+        val goIcon: ImageVector
+        val go: () -> Unit
+        when (mode) {
+            CapsuleMode.Idle -> {
+                goLabel = "粘贴并下载"; goIcon = AppIcons.Paste; go = ::pasteAndDownload
+            }
+            CapsuleMode.Offer -> {
+                goLabel = "立即下载"; goIcon = AppIcons.Download; go = onDownloadClipboard
+            }
+            CapsuleMode.Editing -> if (state.input.isBlank()) {
+                goLabel = "粘贴并下载"; goIcon = AppIcons.Paste; go = ::pasteAndDownload
+            } else {
+                goLabel = "立即下载"; goIcon = AppIcons.Download
+                go = {
+                    focusManager.clearFocus()
+                    onDownloadInput()
+                }
+            }
+            CapsuleMode.Working -> {
+                goLabel = "取消下载"; goIcon = AppIcons.Close; go = onCancel
+            }
+            CapsuleMode.Done -> {
+                val images = saved?.isImage == true
+                goLabel = if (images) "查看图片" else "打开视频"
+                goIcon = if (images) AppIcons.Photo else AppIcons.Play
+                go = { saved?.let(onOpen) }
+            }
+            CapsuleMode.Failed -> {
+                goLabel = "重新下载"; goIcon = AppIcons.Retry; go = onRetry
+            }
         }
-
-        LiquidButton(
-            text = if (busy) "处理中…" else "开始下载",
-            icon = AppIcons.Download,
-            busy = busy,
-            enabled = !busy && input.isNotBlank(),
-            onClick = onDownload,
-            modifier = Modifier.fillMaxWidth(),
-            height = 52.dp,
+        GlassGoButton(
+            icon = goIcon,
+            contentDescription = goLabel,
+            onClick = go,
+            ring = mode == CapsuleMode.Working,
+            progress = state.progress,
+            muted = mode == CapsuleMode.Working,
         )
     }
 }
 
+// ───────────────────────── Timeline ─────────────────────────
+
 @Composable
-private fun BackgroundDownloadBar(
-    status: String,
-    progress: Float?,
-    backdrop: LiquidBackdrop,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun TimelineTitle(
+    filter: HistoryFilter,
+    onFilter: (HistoryFilter) -> Unit,
+    onClear: (() -> Unit)?,
 ) {
     val palette = liquidPalette
-    val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(LiquidRadii.row)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .pressScale(interaction, cornerRadius = LiquidRadii.row)
-            .liquidGlass(palette, LiquidRadii.row, backdrop)
-            .drawBehind {
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        listOf(palette.working.rim.copy(alpha = 0.16f), palette.progressStart.copy(alpha = 0.08f)),
-                    ),
-                    cornerRadius = CornerRadius(LiquidRadii.row.toPx()),
-                )
-            }
-            .clip(shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(color = palette.accent),
-                role = Role.Button,
-                onClick = onClick,
-            ),
-    ) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.padding(start = ScreenPadding - 6.dp, end = ScreenPadding, bottom = 4.dp)) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 10.dp),
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClickLabel = "筛选记录", role = Role.DropdownList) { open = true }
+                .padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PulsingDot(color = palette.working.ink, size = 7.dp)
-            Spacer(Modifier.width(10.dp))
             Text(
-                text = status.ifBlank { "正在下载…" },
-                style = MaterialTheme.typography.bodyMedium,
+                text = when (filter) {
+                    HistoryFilter.All -> "记录"
+                    HistoryFilter.Video -> "视频"
+                    HistoryFilter.Image -> "图文"
+                },
+                style = MaterialTheme.typography.displaySmall,
                 color = palette.inkPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(10.dp))
-            GlassChip(icon = null, label = "查看", emphasized = true, onClick = onClick)
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = AppIcons.ChevronDown,
+                contentDescription = null,
+                tint = palette.inkTertiary,
+                modifier = Modifier.size(20.dp).padding(top = 3.dp),
+            )
         }
-        LiquidProgressBar(
-            progress = progress,
-            height = 4.dp,
-            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
-        )
+        G6Menu(expanded = open, onDismiss = { open = false }) {
+            HistoryFilter.entries.forEach { option ->
+                MenuItem(
+                    label = if (option == HistoryFilter.All) "全部记录" else option.label,
+                    icon = if (option == filter) AppIcons.Check else null,
+                    onClick = {
+                        open = false
+                        onFilter(option)
+                    },
+                )
+            }
+            if (onClear != null) {
+                HorizontalDivider(color = palette.line, modifier = Modifier.padding(vertical = 4.dp))
+                MenuItem(
+                    label = if (filter == HistoryFilter.All) "清空记录" else "清空这些记录",
+                    icon = AppIcons.Delete,
+                    danger = true,
+                    onClick = {
+                        open = false
+                        onClear()
+                    },
+                )
+            }
+        }
     }
 }
 
-// ───────────────────────── History ─────────────────────────
-
 @Composable
-private fun SectionTitle(
-    count: Int,
-    onClear: (() -> Unit)?,
-    backdrop: LiquidBackdrop,
-    modifier: Modifier = Modifier,
-) {
+private fun DayHeader(label: String, modifier: Modifier = Modifier) {
     val palette = liquidPalette
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = "下载记录",
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.5.sp),
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            color = palette.inkPrimary,
-        )
-        if (count > 0) {
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 24.dp)
-                    .liquidGlass(palette, 12.dp, backdrop, GlassStyle.Clear)
-                    .padding(horizontal = 9.dp, vertical = 3.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = "$count", style = LiquidType.monoLabel, color = palette.accent)
-            }
-        }
-        Spacer(Modifier.weight(1f))
-        if (onClear != null) {
-            Text(
-                text = "清空",
-                style = MaterialTheme.typography.labelMedium,
-                color = palette.inkSecondary,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onClear)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            )
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp),
+        color = palette.inkSecondary,
+        modifier = modifier.padding(start = ScreenPadding, end = ScreenPadding, top = 18.dp, bottom = 4.dp),
+    )
+}
+
+/** One day of the timeline. */
+internal data class TimelineDay(val label: String, val entries: List<HistoryEntry>)
+
+/** Groups the (newest-first) history by calendar day, keeping its order. */
+internal fun timelineDays(
+    entries: List<HistoryEntry>,
+    zone: ZoneId = ZoneId.systemDefault(),
+    today: LocalDate = LocalDate.now(zone),
+): List<TimelineDay> {
+    val days = mutableListOf<TimelineDay>()
+    entries.forEach { entry ->
+        val label = dayLabel(entry.savedAt, zone, today)
+        val last = days.lastOrNull()
+        if (last != null && last.label == label) {
+            days[days.lastIndex] = last.copy(entries = last.entries + entry)
+        } else {
+            days += TimelineDay(label, listOf(entry))
         }
     }
+    return days
+}
+
+internal fun dayLabel(epochMs: Long, zone: ZoneId, today: LocalDate): String {
+    if (epochMs <= 0) return "更早"
+    val date = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+    return when {
+        date == today -> "今天"
+        date == today.minusDays(1) -> "昨天"
+        date.year == today.year -> "${date.monthValue}月${date.dayOfMonth}日"
+        else -> "${date.year}年${date.monthValue}月${date.dayOfMonth}日"
+    }
+}
+
+internal fun clockOf(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    if (epochMs <= 0) return ""
+    val time = Instant.ofEpochMilli(epochMs).atZone(zone)
+    return "%02d:%02d".format(time.hour, time.minute)
 }
 
 private enum class HistoryTone { Saved, Failed, Working }
@@ -689,11 +681,23 @@ private val percentPattern = Regex("""(\d{1,3})%""")
 internal fun progressOf(message: String): Float? =
     percentPattern.findAll(message).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, 100)?.div(100f)
 
+/** "[抖音 · 视频]", "[X · 视频]", or "[抖音]" + "[图文 · 9张]". Failed rows only name the platform. */
+internal fun mediaTags(entry: HistoryEntry): List<String> {
+    val platform = entry.platform.ifBlank { "抖音" }
+    return when {
+        !entry.success -> listOf(platform)
+        entry.isImage -> listOf(platform, "图文 · ${entry.itemCount}张")
+        else -> listOf("$platform · 视频")
+    }
+}
+
+/** Debug screenshots only: the history id whose row menu starts open. Always null in the app. */
+internal val LocalOpenMenuFor = staticCompositionLocalOf<String?> { null }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun HistoryRow(
+private fun TimelineRow(
     entry: HistoryEntry,
-    backdrop: LiquidBackdrop?,
     onOpen: (HistoryEntry) -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
@@ -707,350 +711,177 @@ internal fun HistoryRow(
     val context = LocalContext.current
     val openable = entry.success && entry.savedUris.isNotEmpty()
     val tone = historyTone(entry)
-    val canCopy = !entry.success && entry.sourceUrl.isNotBlank()
-    val canRetry = canCopy && tone != HistoryTone.Working
-    val progress = if (tone == HistoryTone.Working) progressOf(entry.message) else null
+    val canCopy = entry.sourceUrl.isNotBlank()
+    val canRetry = !entry.success && canCopy && tone != HistoryTone.Working
     val openLabel = if (entry.isImage) "查看图片" else "打开视频"
-    var menuOpen by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(LiquidRadii.row)
+    val startOpen = LocalOpenMenuFor.current == entry.id
+    var menuOpen by remember { mutableStateOf(startOpen) }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .liquidGlass(palette, LiquidRadii.row, backdrop)
-            .clip(shape)
-            .combinedClickable(
-                role = Role.Button,
-                onClickLabel = if (openable) openLabel else "更多操作",
-                onLongClickLabel = "更多操作",
-                onClick = { if (openable) onOpen(entry) else menuOpen = true },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    menuOpen = true
-                },
+    Box(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    role = Role.Button,
+                    onClickLabel = if (openable) openLabel else "更多操作",
+                    onLongClickLabel = "更多操作",
+                    onClick = { if (openable) onOpen(entry) else menuOpen = true },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen = true
+                    },
+                )
+                .padding(horizontal = ScreenPadding, vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text(
+                text = clockOf(entry.savedAt),
+                style = LiquidType.monoLabel.copy(fontWeight = FontWeight.Normal, fontSize = 12.5.sp),
+                color = palette.inkSecondary,
+                modifier = Modifier
+                    .width(48.dp)
+                    .padding(top = 2.dp),
             )
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        HistoryThumbnail(entry = entry, tone = tone)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = entry.title.ifBlank { if (entry.isImage) "图文" else "视频" },
                     style = MaterialTheme.typography.titleSmall,
                     color = palette.inkPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = (mediaTags(entry) + listOfNotNull(entry.author.takeIf { it.isNotBlank() })).joinToString(" · ")
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                    color = palette.inkSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                 )
-                Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(30.dp)) {
-                        Icon(
-                            imageVector = AppIcons.More,
-                            contentDescription = "更多操作",
-                            tint = palette.inkTertiary,
-                            modifier = Modifier.size(17.dp),
-                        )
-                    }
-                    HistoryMenu(
-                        expanded = menuOpen,
-                        onDismiss = { menuOpen = false },
-                        openLabel = openLabel.takeIf { openable },
-                        openIcon = if (entry.isImage) AppIcons.Photo else AppIcons.Play,
-                        onOpen = { onOpen(entry) },
-                        onShare = onShare.takeIf { openable },
-                        onCopy = if (canCopy) {
-                            {
-                                onCopiedLink(entry.sourceUrl)
-                                clipboard.setText(AnnotatedString(entry.sourceUrl))
-                                Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            null
-                        },
-                        onRetry = onRetry.takeIf { canRetry },
-                        onDelete = onDelete,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                mediaTags(entry).forEach { tag -> MicroTag(tag) }
-                Spacer(Modifier.weight(1f))
                 when (tone) {
-                    HistoryTone.Saved -> StatusCapsule(tint = palette.saved, label = "已保存")
-                    HistoryTone.Failed -> StatusCapsule(tint = palette.failed, label = "失败")
-                    HistoryTone.Working -> StatusCapsule(
-                        tint = palette.working,
-                        label = progress?.let { "下载中 ${(it * 100).toInt()}%" } ?: "下载中",
-                        pulsing = true,
-                    )
-                }
-            }
-
-            when (tone) {
-                HistoryTone.Working -> LiquidProgressBar(progress = progress, height = 5.dp, modifier = Modifier.padding(top = 2.dp))
-                HistoryTone.Failed -> if (entry.message.isNotBlank()) {
-                    Text(
-                        text = entry.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.failed.ink,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                HistoryTone.Saved -> {
-                    val details = listOfNotNull(
-                        entry.author.takeIf { it.isNotBlank() },
-                        formatTime(entry.savedAt).takeIf { it.isNotBlank() },
-                    ).joinToString(" · ")
-                    if (details.isNotBlank()) {
+                    HistoryTone.Failed -> if (entry.message.isNotBlank()) {
                         Text(
-                            text = details,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = palette.inkSecondary,
-                            maxLines = 1,
+                            text = entry.message,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = palette.failed.ink,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    HistoryTone.Working -> Text(
+                        text = progressOf(entry.message)?.let { "下载中 ${(it * 100).toInt()}%" } ?: "下载中",
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        color = palette.working.ink,
+                        maxLines = 1,
+                    )
+                    HistoryTone.Saved -> Unit
                 }
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(modifier = Modifier.size(24.dp).padding(top = 1.dp), contentAlignment = Alignment.Center) {
+                when (tone) {
+                    HistoryTone.Working -> {
+                        val progress = progressOf(entry.message)
+                        if (progress != null) {
+                            CircularProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.size(19.dp),
+                                strokeWidth = 2.2.dp,
+                                color = palette.working.rim,
+                                trackColor = palette.line,
+                            )
+                        } else {
+                            CircularProgressIndicator(modifier = Modifier.size(19.dp), strokeWidth = 2.2.dp, color = palette.working.rim)
+                        }
+                    }
+                    HistoryTone.Failed -> Icon(
+                        imageVector = AppIcons.AlertCircle,
+                        contentDescription = "失败",
+                        tint = palette.failed.ink,
+                        modifier = Modifier.size(21.dp),
+                    )
+                    HistoryTone.Saved -> Unit
+                }
+            }
+        }
+        Box(modifier = Modifier.align(Alignment.BottomEnd).padding(end = ScreenPadding)) {
+            G6Menu(expanded = menuOpen, onDismiss = { menuOpen = false }, offset = DpOffset((-8).dp, (-6).dp)) {
+                fun run(action: () -> Unit): () -> Unit = {
+                    menuOpen = false
+                    action()
+                }
+                if (openable) MenuItem(openLabel, if (entry.isImage) AppIcons.Photo else AppIcons.Play, onClick = run { onOpen(entry) })
+                if (openable) MenuItem("分享", AppIcons.Share, onClick = run(onShare))
+                if (canCopy) {
+                    MenuItem("复制链接", AppIcons.Copy, onClick = run {
+                        onCopiedLink(entry.sourceUrl)
+                        clipboard.setText(AnnotatedString(entry.sourceUrl))
+                        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                    })
+                }
+                if (canRetry) MenuItem("重新下载", AppIcons.Retry, onClick = run(onRetry))
+                MenuItem("删除", AppIcons.Delete, danger = true, onClick = run(onDelete))
             }
         }
     }
 }
 
-/** "[抖音 · 视频]", "[X · 视频]", or "[抖音]" + "[图文 · 9张]". Failed rows only name the platform. */
-internal fun mediaTags(entry: HistoryEntry): List<String> {
-    val platform = entry.platform.ifBlank { "抖音" }
-    return when {
-        !entry.success -> listOf(platform)
-        entry.isImage -> listOf(platform, "图文 · ${entry.itemCount}张")
-        else -> listOf("$platform · 视频")
-    }
-}
-
+/** Solid menu: a content surface with a soft rim, not glass (it is a separate popup window). */
 @Composable
-private fun MicroTag(text: String) {
-    val palette = liquidPalette
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = palette.inkSecondary,
-        maxLines = 1,
-        modifier = Modifier
-            .drawBehind {
-                drawRoundRect(palette.wellFill.copy(alpha = palette.wellFill.alpha * 1.6f), cornerRadius = CornerRadius(size.height / 2))
-                drawSpecularRim(palette, size.height / 2, strength = 0.7f)
-            }
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
-}
-
-@Composable
-private fun HistoryMenu(
+private fun G6Menu(
     expanded: Boolean,
     onDismiss: () -> Unit,
-    openLabel: String?,
-    openIcon: androidx.compose.ui.graphics.vector.ImageVector,
-    onOpen: () -> Unit,
-    onShare: (() -> Unit)?,
-    onCopy: (() -> Unit)?,
-    onRetry: (() -> Unit)?,
-    onDelete: () -> Unit,
+    offset: DpOffset = DpOffset(0.dp, 0.dp),
+    content: @Composable () -> Unit,
 ) {
     val palette = liquidPalette
-    @Composable
-    fun item(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, danger: Boolean = false, action: () -> Unit) {
-        DropdownMenuItem(
-            text = { Text(label, style = MaterialTheme.typography.bodyMedium) },
-            leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            colors = MenuDefaults.itemColors(
-                textColor = if (danger) palette.failed.ink else palette.inkPrimary,
-                leadingIconColor = if (danger) palette.failed.ink else palette.inkSecondary,
-            ),
-            onClick = {
-                onDismiss()
-                action()
-            },
-        )
-    }
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(LiquidRadii.tile),
-        containerColor = palette.panelTop.copy(alpha = 1f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, palette.rimSecondary),
-        shadowElevation = if (palette.isDark) 0.dp else 10.dp,
-    ) {
-        if (openLabel != null) item(openLabel, openIcon, action = onOpen)
-        if (onShare != null) item("分享", AppIcons.Share, action = onShare)
-        if (onCopy != null) item("复制链接", AppIcons.Copy, action = onCopy)
-        if (onRetry != null) item("重新下载", AppIcons.Retry, action = onRetry)
-        item("删除", AppIcons.Delete, danger = true, action = onDelete)
-    }
+        offset = offset,
+        shape = RoundedCornerShape(18.dp),
+        containerColor = if (palette.isDark) Color(0xFF2C2C2E) else palette.card,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, palette.line),
+        shadowElevation = if (palette.isDark) 0.dp else 12.dp,
+        tonalElevation = 0.dp,
+    ) { content() }
 }
 
 @Composable
-private fun HistoryThumbnail(entry: HistoryEntry, tone: HistoryTone) {
+private fun MenuItem(label: String, icon: ImageVector?, danger: Boolean = false, onClick: () -> Unit) {
     val palette = liquidPalette
-    val shape = RoundedCornerShape(LiquidRadii.thumb)
-    Box(
-        modifier = Modifier
-            .size(66.dp)
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(palette.ribbons[0], palette.ribbons[1], palette.ribbons[2]))),
-        contentAlignment = Alignment.Center,
-    ) {
-        val local = entry.savedUris.firstOrNull()
-        when {
-            tone != HistoryTone.Saved -> Icon(
-                imageVector = if (tone == HistoryTone.Failed) AppIcons.Link else AppIcons.Download,
-                contentDescription = null,
-                tint = if (tone == HistoryTone.Failed) palette.failed.ink else palette.working.ink,
-                modifier = Modifier.size(24.dp),
-            )
-            entry.isImage -> {
-                Icon(AppIcons.Photo, contentDescription = null, tint = palette.inkTertiary, modifier = Modifier.size(24.dp))
-                AsyncImage(
-                    model = rememberRemoteImage(entry.thumbnailUri ?: local, douyin = true),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (entry.itemCount > 1) {
-                    Icon(
-                        imageVector = AppIcons.Stack,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(4.dp)
-                            .size(20.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black.copy(alpha = 0.42f))
-                            .padding(3.dp),
-                    )
-                }
+    DropdownMenuItem(
+        text = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+        leadingIcon = {
+            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
             }
-            else -> {
-                val frame = local?.let { rememberVideoFrame(it) }
-                Icon(AppIcons.FilmFrame, contentDescription = null, tint = palette.inkTertiary, modifier = Modifier.size(24.dp))
-                if (frame != null) {
-                    Image(bitmap = frame, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else if (entry.thumbnailUri != null) {
-                    AsyncImage(
-                        model = rememberRemoteImage(entry.thumbnailUri, douyin = entry.platform != "X"),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.32f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(AppIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                }
-            }
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .border(0.75.dp, Brush.verticalGradient(listOf(palette.rimBright.copy(alpha = 0.7f), palette.rimSide)), shape),
-        )
-    }
-}
-
-/** Decoded local video frames, keyed by content URI. Failures are remembered too. */
-private object VideoFrames {
-    const val THUMB_PX = 192
-
-    /** Fits [frame] inside THUMB_PX × THUMB_PX and frees the full-size frame. */
-    private fun scaleDown(frame: android.graphics.Bitmap): android.graphics.Bitmap {
-        val scale = THUMB_PX.toFloat() / maxOf(frame.width, frame.height)
-        if (scale >= 1f) return frame
-        val small = android.graphics.Bitmap.createScaledBitmap(
-            frame,
-            (frame.width * scale).toInt().coerceAtLeast(1),
-            (frame.height * scale).toInt().coerceAtLeast(1),
-            true,
-        )
-        if (small !== frame) frame.recycle()
-        return small
-    }
-
-    val cache = LruCache<String, ImageBitmap>(40)
-    val failed = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-
-    fun load(context: Context, uri: String): ImageBitmap? {
-        cache.get(uri)?.let { return it }
-        if (uri in failed) return null
-        val bitmap = runCatching {
-            val parsed = Uri.parse(uri)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && parsed.scheme == "content") {
-                context.contentResolver.loadThumbnail(parsed, Size(THUMB_PX, THUMB_PX), null)
-            } else {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, parsed)
-                    // A full-resolution frame is ~8 MB; the row shows 66dp. Decode small.
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                        retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, THUMB_PX, THUMB_PX)
-                    } else {
-                        retriever.getFrameAtTime(0)?.let(::scaleDown)
-                    }
-                } finally {
-                    runCatching { retriever.release() }
-                }
-            }
-        }.getOrNull()?.asImageBitmap()
-        if (bitmap == null) failed += uri else cache.put(uri, bitmap)
-        return bitmap
-    }
-}
-
-@Composable
-private fun rememberVideoFrame(uri: String): ImageBitmap? {
-    val context = LocalContext.current
-    val frame by produceState(initialValue = VideoFrames.cache.get(uri), uri) {
-        // produceState keeps its state across key changes: reset it, or a recycled row keeps the
-        // previous video's frame and never loads its own.
-        value = VideoFrames.cache.get(uri)
-        if (value == null) value = withContext(Dispatchers.IO) { VideoFrames.load(context.applicationContext, uri) }
-    }
-    return frame
+        },
+        colors = MenuDefaults.itemColors(
+            textColor = if (danger) palette.failed.ink else palette.inkPrimary,
+            leadingIconColor = if (danger) palette.failed.ink else palette.inkPrimary,
+        ),
+        onClick = onClick,
+    )
 }
 
 @Composable
 private fun EmptyHistory(text: String) {
     val palette = liquidPalette
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlass(palette, LiquidRadii.row, style = GlassStyle.Clear)
-            .drawBehind {
-                val stroke = 1.2.dp.toPx()
-                val inset = 5.dp.toPx()
-                drawRoundRect(
-                    color = palette.accent.copy(alpha = 0.35f),
-                    topLeft = Offset(inset, inset),
-                    size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
-                    cornerRadius = CornerRadius(LiquidRadii.row.toPx() - inset),
-                    style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()))),
-                )
-            }
-            .padding(horizontal = 20.dp, vertical = 34.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = ScreenPadding, vertical = 56.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text = text, style = MaterialTheme.typography.bodyMedium, color = palette.inkTertiary, textAlign = TextAlign.Center)
+        Text(text = text, style = MaterialTheme.typography.titleSmall, color = palette.inkSecondary, textAlign = TextAlign.Center)
+        Text(
+            text = "在抖音或 X 里复制链接，回来点下面的按钮",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.inkTertiary,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -1064,70 +895,8 @@ private fun Footer() {
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(top = 22.dp),
     )
-}
-
-// ───────────────────────── Floating dock & snackbar ─────────────────────────
-
-/**
- * Floating capsule over the list. Cards scroll right behind it and are refracted at its rim.
- * The selected option sits under its own bright lens that springs between segments.
- */
-@Composable
-private fun FloatingFilterDock(
-    selected: HistoryFilter,
-    onSelect: (HistoryFilter) -> Unit,
-    backdrop: LiquidBackdrop,
-    modifier: Modifier = Modifier,
-) {
-    val palette = liquidPalette
-    val segment = 84.dp
-    val inset = 4.dp
-    val lensOffset by animateDpAsState(
-        targetValue = segment * selected.ordinal,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "dockLens",
-    )
-    Box(
-        modifier = modifier
-            .width(segment * HistoryFilter.entries.size + inset * 2)
-            .height(DockHeight)
-            .liquidGlass(palette, DockHeight / 2, backdrop)
-            .padding(inset),
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = lensOffset)
-                .width(segment)
-                .fillMaxHeight()
-                .liquidGlass(palette, (DockHeight - inset * 2) / 2, backdrop, GlassStyle.Lens),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .selectableGroup(),
-        ) {
-            HistoryFilter.entries.forEach { filter ->
-                val active = filter == selected
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .selectable(selected = active, role = Role.Tab, onClick = { onSelect(filter) }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = filter.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.Bold else null,
-                        color = if (active) palette.accent else palette.inkSecondary,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -1141,9 +910,9 @@ private fun GlassSnackbar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
-            .liquidGlass(palette, 25.dp, backdrop)
-            .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .heightIn(min = 52.dp)
+            .liquidGlass(palette, 26.dp, backdrop)
+            .padding(start = 20.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1158,145 +927,188 @@ private fun GlassSnackbar(
     }
 }
 
-// ───────────────────────── Settings & Update ─────────────────────────
+// ───────────────────────── Settings & update ─────────────────────────
 
 @Composable
-private fun SettingsSheet(
+private fun SettingsPage(
     state: UiState,
     busy: Boolean,
+    onBack: () -> Unit,
     onCheckUpdate: () -> Unit,
     onUpdateUrl: (String) -> Unit,
     onCheckOnLaunch: (Boolean) -> Unit,
 ) {
+    BackHandler(onBack = onBack)
     val palette = liquidPalette
-    var urlFocused by remember { mutableStateOf(false) }
-    val focus by animateFloatAsState(if (urlFocused) 1f else 0f, tween(200), label = "urlFocus")
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandIcon(size = 42.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = "设置与更新", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
-                Text(
-                    text = "当前版本 ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.inkSecondary,
-                )
-            }
-        }
-
+    val bars = WindowInsets.systemBars.asPaddingValues()
+    val scene = rememberLiquidBackdrop()
+    val checking = state.updateChecking
+    Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .liquidGlass(palette, LiquidRadii.row, style = GlassStyle.Clear),
+                .fillMaxSize()
+                .liquidBackdropSource(scene)
+                .background(palette.background)
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    top = bars.calculateTopPadding() + TopBarHeight,
+                    bottom = bars.calculateBottomPadding() + CapsuleGap + CapsuleHeight + 28.dp,
+                ),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = LiquidRadii.row, topEnd = LiquidRadii.row))
-                    .clickable(role = Role.Switch) { onCheckOnLaunch(!state.checkOnLaunch) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Text(
+                text = "设置与更新",
+                style = MaterialTheme.typography.displaySmall,
+                color = palette.inkPrimary,
+                modifier = Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = 14.dp),
+            )
+            SettingRow(
+                modifier = Modifier.clickable(role = Role.Switch) { onCheckOnLaunch(!state.checkOnLaunch) },
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(text = "启动时自动检查", style = MaterialTheme.typography.titleSmall, color = palette.inkPrimary)
-                    Text(
-                        text = "打开应用时查一次 GitHub 上的新版本",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.inkSecondary,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
+                Text("启动时自动检查", style = MaterialTheme.typography.bodyLarge, color = palette.inkPrimary, modifier = Modifier.weight(1f))
                 Switch(
                     checked = state.checkOnLaunch,
                     onCheckedChange = onCheckOnLaunch,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
-                        checkedTrackColor = palette.accent,
-                        checkedBorderColor = palette.accent,
-                        uncheckedThumbColor = palette.inkTertiary,
-                        uncheckedTrackColor = palette.wellFill,
-                        uncheckedBorderColor = palette.inkTertiary.copy(alpha = 0.5f),
+                        checkedTrackColor = palette.ctaBottom.copy(alpha = 1f),
+                        checkedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = Color.White,
+                        uncheckedTrackColor = if (palette.isDark) Color(0xFF39393D) else Color(0xFFE5E5EA),
+                        uncheckedBorderColor = Color.Transparent,
                     ),
                 )
             }
-
-            GlassDivider(modifier = Modifier.padding(horizontal = 16.dp))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(text = "更新地址", style = MaterialTheme.typography.labelMedium, color = palette.inkSecondary)
-                Box(
+            Hairline()
+            SettingRow {
+                Text("更新地址", style = MaterialTheme.typography.bodyLarge, color = palette.inkPrimary)
+                Spacer(Modifier.width(16.dp))
+                BasicTextField(
+                    value = state.updateUrl,
+                    onValueChange = onUpdateUrl,
+                    singleLine = true,
+                    textStyle = LiquidType.monoUrl.copy(color = palette.inkSecondary, textAlign = TextAlign.End),
+                    cursorBrush = SolidColor(palette.accent),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .glassWell(palette, 14.dp, focus)
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .weight(1f)
+                        .semantics { contentDescription = "更新地址" },
+                )
+            }
+            Hairline()
+            SettingRow {
+                Text("当前版本", style = MaterialTheme.typography.bodyLarge, color = palette.inkPrimary, modifier = Modifier.weight(1f))
+                Text(BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodyLarge, color = palette.inkSecondary)
+            }
+            val status = state.updateStatus.takeUnless { checking || it == "正在检查更新…" }.orEmpty()
+            if (status.isNotBlank()) {
+                val good = status.startsWith("已是最新")
+                val bad = status.startsWith("读不到") || status.contains("失败") || status.startsWith("没有网络")
+                val tint = when {
+                    good -> palette.saved.ink
+                    bad -> palette.failed.ink
+                    else -> palette.inkSecondary
+                }
+                Row(
+                    modifier = Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = 16.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    BasicTextField(
-                        value = state.updateUrl,
-                        onValueChange = onUpdateUrl,
-                        singleLine = true,
-                        textStyle = LiquidType.monoUrl.copy(color = palette.inkPrimary),
-                        cursorBrush = SolidColor(palette.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { urlFocused = it.isFocused },
+                    Icon(
+                        imageVector = if (good) AppIcons.Check else AppIcons.AlertCircle,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp).padding(top = 1.dp),
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Text(text = status, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = tint)
                 }
             }
         }
 
-        LiquidButton(
-            text = if (state.updateChecking) "正在检查…" else "检查更新",
-            icon = AppIcons.Retry,
-            busy = state.updateChecking,
-            enabled = !busy && !state.updateChecking && !state.updateDownloading,
-            onClick = onCheckUpdate,
-            modifier = Modifier.fillMaxWidth(),
-            height = 50.dp,
+        TopScrollEdge(height = bars.calculateTopPadding() + 12.dp)
+
+        GlassIconButton(
+            icon = AppIcons.Back,
+            contentDescription = "返回",
+            onClick = onBack,
+            backdrop = scene,
+            size = 46.dp,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = bars.calculateTopPadding() + 6.dp, start = 16.dp),
         )
 
-        // The checking message is already shown on the button.
-        val status = state.updateStatus.takeUnless { state.updateChecking || it == "正在检查更新…" }.orEmpty()
-        AnimatedVisibility(
-            visible = status.isNotBlank(),
-            enter = fadeIn(tween(180)) + expandVertically(),
-            exit = fadeOut(tween(140)) + shrinkVertically(),
-        ) {
-            val good = status.startsWith("已是最新")
-            val bad = status.startsWith("读不到") || status.contains("失败") || status.startsWith("没有网络")
-            val tint = when {
-                good -> palette.saved.ink
-                bad -> palette.failed.ink
-                else -> palette.inkSecondary
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassWell(palette, 14.dp)
-                    .padding(horizontal = 13.dp, vertical = 10.dp),
-            ) {
-                Icon(
-                    imageVector = if (good) AppIcons.CheckCircle else AppIcons.AlertCircle,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(17.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(text = status, style = MaterialTheme.typography.bodySmall, color = tint)
-            }
-        }
+        GlassActionCapsule(
+            text = if (checking) "正在检查…" else "检查更新",
+            icon = AppIcons.Retry,
+            contentDescription = "检查更新",
+            busy = checking,
+            enabled = !busy && !checking && !state.updateDownloading,
+            onClick = onCheckUpdate,
+            backdrop = scene,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(start = 18.dp, end = 18.dp, bottom = CapsuleGap),
+        )
+    }
+}
+
+@Composable
+private fun SettingRow(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .padding(horizontal = ScreenPadding, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun Hairline() {
+    HorizontalDivider(thickness = 0.5.dp, color = liquidPalette.line, modifier = Modifier.padding(start = ScreenPadding))
+}
+
+/** Full-width glass capsule with a label and the round green go button: one action. */
+@Composable
+internal fun GlassActionCapsule(
+    text: String,
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    busy: Boolean = false,
+    backdrop: LiquidBackdrop? = null,
+) {
+    val palette = liquidPalette
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(CapsuleHeight)
+            .pressScale(interaction, enabled = enabled)
+            .liquidGlass(palette, CapsuleHeight / 2, backdrop)
+            .clip(RoundedCornerShape(CapsuleHeight / 2))
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(start = 22.dp, end = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.5.sp),
+            color = if (enabled || busy) palette.inkPrimary else palette.onDisabled,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        GlassGoButton(
+            icon = icon,
+            contentDescription = contentDescription,
+            onClick = onClick,
+            enabled = enabled,
+            busy = busy,
+        )
     }
 }
 
@@ -1310,119 +1122,59 @@ private fun UpdateDialog(
     onDismiss: () -> Unit,
 ) {
     val palette = liquidPalette
-    // Only surface status text after the user tried to download, so a stale check message never shows here.
     var attempted by remember(offer) { mutableStateOf(false) }
-
     GlassDialog(onDismissRequest = { if (!downloading) onDismiss() }) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BrandIcon(size = 42.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = painterResource(R.drawable.ic_brand),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
+            )
             Spacer(Modifier.width(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(text = "发现新版本", style = MaterialTheme.typography.titleLarge, color = palette.inkPrimary)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VersionPill("v${BuildConfig.VERSION_NAME}", highlighted = false)
-                    Icon(
-                        imageVector = AppIcons.ArrowRight,
-                        contentDescription = "升级到",
-                        tint = palette.inkTertiary,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    VersionPill("v${offer.versionName.removePrefix("v")}", highlighted = true)
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(text = "更新说明", style = MaterialTheme.typography.labelMedium, color = palette.inkSecondary)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .glassWell(palette)
-                    .heightIn(max = 200.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-            ) {
                 Text(
-                    text = offer.changelog.ifBlank { "这个版本没有写更新说明。" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = palette.inkPrimary,
+                    text = "${BuildConfig.VERSION_NAME} → ${offer.versionName.removePrefix("v")}",
+                    style = LiquidType.monoLabel,
+                    color = palette.inkSecondary,
                 )
             }
-
-            if (downloading) {
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    LiquidProgressBar(progress = progress, height = 7.dp, modifier = Modifier.weight(1f))
-                    if (progress != null) {
-                        Text(text = "${(progress * 100).toInt()}%", style = LiquidType.monoLabel, color = palette.accent)
-                    }
-                }
-            } else if (attempted && status.isNotBlank()) {
-                Text(text = status, style = MaterialTheme.typography.bodySmall, color = palette.failed.ink)
-            }
         }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = offer.changelog.ifBlank { "这个版本没有写更新说明。" },
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.inkPrimary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 220.dp)
+                .verticalScroll(rememberScrollState()),
+        )
+        if (attempted && !downloading && status.isNotBlank()) {
+            Text(text = status, style = MaterialTheme.typography.bodySmall, color = palette.failed.ink)
+        }
+        AnimatedContent(
+            targetState = downloading,
+            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+            label = "updateAction",
+        ) { busy ->
             LiquidButton(
-                text = "以后再说",
-                kind = LiquidButtonKind.Glass,
-                enabled = !downloading,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-                height = 48.dp,
-            )
-            LiquidButton(
-                text = if (downloading) "正在下载…" else "下载并安装",
-                busy = downloading,
-                enabled = !downloading,
+                text = if (busy) progress?.let { "正在下载 ${(it * 100).toInt()}%" } ?: "正在下载…" else "下载并安装",
+                icon = AppIcons.Download,
+                busy = busy,
+                enabled = !busy,
                 onClick = {
                     attempted = true
                     onDownload()
                 },
-                modifier = Modifier.weight(1.45f),
-                height = 48.dp,
+                modifier = Modifier.fillMaxWidth(),
+                height = 52.dp,
             )
         }
     }
 }
 
-@Composable
-private fun VersionPill(text: String, highlighted: Boolean) {
-    val palette = liquidPalette
-    Text(
-        text = text,
-        style = LiquidType.monoLabel,
-        color = if (highlighted) palette.accent else palette.inkSecondary,
-        modifier = Modifier
-            .drawBehind {
-                drawRoundRect(
-                    color = if (highlighted) palette.accent.copy(alpha = 0.12f) else palette.wellFill,
-                    cornerRadius = CornerRadius(size.height / 2),
-                )
-                drawSpecularRim(palette, size.height / 2, strength = 0.8f)
-            }
-            .padding(horizontal = 9.dp, vertical = 3.dp),
-    )
-}
-
-// ───────────────────────── Formatting & System Intents ─────────────────────────
-
-private fun formatTime(epochMs: Long): String {
-    if (epochMs <= 0) return ""
-    val zone = ZoneId.systemDefault()
-    val time = Instant.ofEpochMilli(epochMs).atZone(zone)
-    val clock = "%02d:%02d".format(time.hour, time.minute)
-    val today = LocalDate.now(zone)
-    return when (time.toLocalDate()) {
-        today -> "今天 $clock"
-        today.minusDays(1) -> "昨天 $clock"
-        else -> "${time.monthValue}月${time.dayOfMonth}日 $clock"
-    }
-}
+// ───────────────────────── Open & share ─────────────────────────
 
 /** MIME type to hand to other apps for these entries. */
 internal fun shareMimeType(entries: List<HistoryEntry>): String = when {

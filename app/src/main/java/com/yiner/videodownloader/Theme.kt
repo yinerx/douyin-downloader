@@ -36,26 +36,28 @@ internal data class StatusTint(
 )
 
 /**
- * Liquid Glass tokens. Two hand-tuned palettes follow the system light / dark mode:
- * 方案一「晴空琉璃」(light) and 方案二「深海极光」(dark). No dynamic colour.
+ * G6「时间线输入」tokens. Content (timeline, sheets, dialogs) is solid; only controls are glass.
+ * Two hand-tuned palettes follow the system light / dark mode. No dynamic colour.
  */
 @Immutable
 internal data class LiquidPalette(
     val isDark: Boolean,
-    // Ambient silk backdrop
-    val canvas: List<Color>,
-    val ribbons: List<Color>,
-    val silk: Color,
+    /** Screen background, solid. */
+    val background: Color,
+    /** Sheets, dialogs, menus: solid content surfaces. */
+    val card: Color,
+    /** Hairline separators. */
+    val line: Color,
     // Ink
     val inkPrimary: Color,
     val inkSecondary: Color,
     val inkTertiary: Color,
-    // Glass body over the refracted backdrop (API 33+) and the richer fallback body (API 26–32)
+    // Glass body over the refracted backdrop (API 31+) and the denser fallback body (API 26–30)
     val glassTop: Color,
     val glassBottom: Color,
     val fallbackTop: Color,
     val fallbackBottom: Color,
-    /** Dialogs and sheets live in their own window and cannot sample the backdrop: denser body. */
+    /** GlassStyle.Panel body: dialogs and sheets are solid cards. */
     val panelTop: Color,
     val panelBottom: Color,
     // Directional specular rim: brightest at top-left, secondary at bottom-right, soft at the waist.
@@ -65,10 +67,6 @@ internal data class LiquidPalette(
     val sheen: Color,
     val edgeTint: Color,
     val shadow: Color,
-    // Recessed wells (text field, link preview)
-    val wellFill: Color,
-    val wellShade: Color,
-    val wellLight: Color,
     // Accents
     val accent: Color,
     val ctaTop: Color,
@@ -77,133 +75,115 @@ internal data class LiquidPalette(
     val onCta: Color,
     val disabledFill: Color,
     val onDisabled: Color,
-    val progressStart: Color,
-    val progressEnd: Color,
     val saved: StatusTint,
     val working: StatusTint,
     val failed: StatusTint,
     val scrim: Color,
 )
 
+/** Light: warm paper white, iOS system green go button. */
 internal val DaylightPalette = LiquidPalette(
     isDark = false,
-    canvas = listOf(Color(0xFFF5F9FF), Color(0xFFEAF2FC), Color(0xFFF2F7FF)),
-    ribbons = listOf(
-        Color(0xFF5CC8FF).copy(alpha = 0.46f), // 天青
-        Color(0xFF4B9BFF).copy(alpha = 0.36f), // 亮湖蓝
-        Color(0xFF9E95FF).copy(alpha = 0.30f), // 淡薰衣草紫
-    ),
-    silk = Color.White.copy(alpha = 0.62f),
-    inkPrimary = Color(0xFF0B1526),
-    inkSecondary = Color(0xFF4E5D73),
-    inkTertiary = Color(0xFF66768C),
-    glassTop = Color.White.copy(alpha = 0.40f),
-    glassBottom = Color.White.copy(alpha = 0.24f),
-    fallbackTop = Color.White.copy(alpha = 0.58f),
-    fallbackBottom = Color.White.copy(alpha = 0.36f),
-    panelTop = Color(0xFFF9FCFF).copy(alpha = 0.94f),
-    panelBottom = Color(0xFFEFF6FF).copy(alpha = 0.90f),
-    rimBright = Color.White.copy(alpha = 0.96f),
-    rimSide = Color.White.copy(alpha = 0.22f),
-    rimSecondary = Color(0xFFD8ECFF).copy(alpha = 0.78f),
-    sheen = Color.White.copy(alpha = 0.14f),
-    edgeTint = Color(0xFF7DD3FC).copy(alpha = 0.16f),
-    shadow = Color(0xFF1E50A0).copy(alpha = 0.11f),
-    wellFill = Color(0xFF1E3A64).copy(alpha = 0.045f),
-    wellShade = Color(0xFF1E3A64).copy(alpha = 0.10f),
-    wellLight = Color.White.copy(alpha = 0.85f),
-    accent = Color(0xFF2F7CF6),
-    ctaTop = Color(0xFF5AA6FF).copy(alpha = 0.92f),
-    ctaBottom = Color(0xFF2F7CF6).copy(alpha = 0.90f),
-    ctaGlow = Color(0xFF2F7CF6).copy(alpha = 0.30f),
+    background = Color(0xFFF7F6F3),
+    card = Color(0xFFFFFFFF),
+    line = Color(0xFF3C3C43).copy(alpha = 0.14f),
+    inkPrimary = Color(0xFF1C1C1E),
+    inkSecondary = Color(0xFF6C6C70),
+    inkTertiary = Color(0xFF8A8A8E),
+    glassTop = Color.White.copy(alpha = 0.58f),
+    glassBottom = Color.White.copy(alpha = 0.44f),
+    fallbackTop = Color.White.copy(alpha = 0.90f),
+    fallbackBottom = Color(0xFFFBFBFA).copy(alpha = 0.86f),
+    panelTop = Color(0xFFFFFFFF),
+    panelBottom = Color(0xFFFFFFFF),
+    rimBright = Color.White.copy(alpha = 0.98f),
+    rimSide = Color.White.copy(alpha = 0.30f),
+    rimSecondary = Color.White.copy(alpha = 0.80f),
+    sheen = Color.White.copy(alpha = 0.22f),
+    edgeTint = Color.White.copy(alpha = 0.16f),
+    shadow = Color(0xFF000000).copy(alpha = 0.10f),
+    accent = Color(0xFF248A3D),
+    ctaTop = Color(0xFF3FD068).copy(alpha = 0.96f),
+    ctaBottom = Color(0xFF2CB04F).copy(alpha = 0.96f),
+    ctaGlow = Color(0xFF34C759).copy(alpha = 0.40f),
     onCta = Color.White,
-    disabledFill = Color.White.copy(alpha = 0.45f),
-    onDisabled = Color(0xFF8593A6),
-    progressStart = Color(0xFF38BDF8),
-    progressEnd = Color(0xFF2563EB),
-    // Fills are the spec hues deepened just enough for white 11.5sp text to stay above 4.5:1.
+    disabledFill = Color(0xFF787880).copy(alpha = 0.20f),
+    onDisabled = Color(0xFF8A8A8E),
+    // Fills deepened just enough for white 11.5sp text to stay above 4.5:1.
     saved = StatusTint(
-        fillTop = Color(0xFF0B8052),
-        fillBottom = Color(0xFF086B45),
+        fillTop = Color(0xFF1E7F35),
+        fillBottom = Color(0xFF1A7330),
         onFill = Color.White,
-        rim = Color(0xFF12A86E),
-        ink = Color(0xFF0A7A4F),
+        rim = Color(0xFF34C759),
+        ink = Color(0xFF1E7F35),
     ),
     working = StatusTint(
-        fillTop = Color(0xFF2470E8),
-        fillBottom = Color(0xFF1A5FD6),
+        fillTop = Color(0xFFA35400),
+        fillBottom = Color(0xFF944C00),
         onFill = Color.White,
-        rim = Color(0xFF2D7FF9),
-        ink = Color(0xFF1A5FD6),
+        rim = Color(0xFFFF9F0A),
+        ink = Color(0xFF9A5000),
     ),
     failed = StatusTint(
-        fillTop = Color(0xFFD3304A),
-        fillBottom = Color(0xFFC42A3F),
+        fillTop = Color(0xFFD70015),
+        fillBottom = Color(0xFFC20013),
         onFill = Color.White,
-        rim = Color(0xFFE53E52),
-        ink = Color(0xFFC42A3F),
+        rim = Color(0xFFFF3B30),
+        ink = Color(0xFFD70015),
     ),
-    scrim = Color(0xFF0B1526).copy(alpha = 0.28f),
+    scrim = Color.Black.copy(alpha = 0.30f),
 )
 
+/** Dark: near-black, iOS dark green go button. */
 internal val ObsidianPalette = LiquidPalette(
     isDark = true,
-    canvas = listOf(Color(0xFF040710), Color(0xFF081020), Color(0xFF050914)),
-    ribbons = listOf(
-        Color(0xFF00D8EC).copy(alpha = 0.34f), // 极光青
-        Color(0xFF1A5BFF).copy(alpha = 0.42f), // 电光钴蓝
-        Color(0xFF4928D4).copy(alpha = 0.30f), // 深邃靛紫
-    ),
-    silk = Color(0xFF8CE8FF).copy(alpha = 0.36f),
-    inkPrimary = Color(0xFFF8FAFC),
-    inkSecondary = Color(0xFF94A3B8),
-    inkTertiary = Color(0xFF7A8BA3),
-    glassTop = Color(0xFF16203A).copy(alpha = 0.46f),
-    glassBottom = Color(0xFF0C1426).copy(alpha = 0.34f),
-    fallbackTop = Color(0xFF162034).copy(alpha = 0.52f),
-    fallbackBottom = Color(0xFF162034).copy(alpha = 0.28f),
-    panelTop = Color(0xFF141E34).copy(alpha = 0.95f),
-    panelBottom = Color(0xFF0B1326).copy(alpha = 0.93f),
-    rimBright = Color(0xFFE8F6FF).copy(alpha = 0.82f),
-    rimSide = Color(0xFF7AB8FF).copy(alpha = 0.14f),
-    rimSecondary = Color(0xFF8CE8FF).copy(alpha = 0.55f),
-    sheen = Color(0xFFCFE8FF).copy(alpha = 0.08f),
-    edgeTint = Color(0xFF22D3EE).copy(alpha = 0.12f),
-    shadow = Color(0xFF000000).copy(alpha = 0.45f),
-    wellFill = Color(0xFF02050C).copy(alpha = 0.40f),
-    wellShade = Color.Black.copy(alpha = 0.35f),
-    wellLight = Color(0xFF8CE8FF).copy(alpha = 0.16f),
-    accent = Color(0xFF38BDF8),
-    ctaTop = Color(0xFF1D86FF).copy(alpha = 0.94f),
-    ctaBottom = Color(0xFF0E55E8).copy(alpha = 0.92f),
-    ctaGlow = Color(0xFF38BDF8).copy(alpha = 0.34f),
+    background = Color(0xFF0E0E0F),
+    card = Color(0xFF1C1C1E),
+    line = Color.White.copy(alpha = 0.12f),
+    inkPrimary = Color(0xFFF5F5F7),
+    inkSecondary = Color(0xFF98989F),
+    inkTertiary = Color(0xFF7C7C82),
+    glassTop = Color(0xFF48484E).copy(alpha = 0.56f),
+    glassBottom = Color(0xFF3A3A40).copy(alpha = 0.48f),
+    fallbackTop = Color(0xFF2E2E32).copy(alpha = 0.94f),
+    fallbackBottom = Color(0xFF26262A).copy(alpha = 0.92f),
+    panelTop = Color(0xFF1C1C1E),
+    panelBottom = Color(0xFF1C1C1E),
+    rimBright = Color.White.copy(alpha = 0.50f),
+    rimSide = Color.White.copy(alpha = 0.08f),
+    rimSecondary = Color.White.copy(alpha = 0.26f),
+    sheen = Color.White.copy(alpha = 0.07f),
+    edgeTint = Color.White.copy(alpha = 0.05f),
+    shadow = Color(0xFF000000).copy(alpha = 0.50f),
+    accent = Color(0xFF30D158),
+    ctaTop = Color(0xFF36D660).copy(alpha = 0.96f),
+    ctaBottom = Color(0xFF26AE48).copy(alpha = 0.96f),
+    ctaGlow = Color(0xFF30D158).copy(alpha = 0.36f),
     onCta = Color.White,
-    disabledFill = Color.White.copy(alpha = 0.07f),
-    onDisabled = Color(0xFF64748B),
-    progressStart = Color(0xFF22D3EE),
-    progressEnd = Color(0xFF3B82F6),
+    disabledFill = Color.White.copy(alpha = 0.10f),
+    onDisabled = Color(0xFF7C7C82),
     saved = StatusTint(
-        fillTop = Color(0xFF0E3B2A).copy(alpha = 0.86f),
-        fillBottom = Color(0xFF082A1E).copy(alpha = 0.86f),
-        onFill = Color(0xFF4ADE80),
-        rim = Color(0xFF4ADE80).copy(alpha = 0.70f),
-        ink = Color(0xFF4ADE80),
+        fillTop = Color(0xFF0F3D1E),
+        fillBottom = Color(0xFF0B3118),
+        onFill = Color(0xFF30D158),
+        rim = Color(0xFF30D158),
+        ink = Color(0xFF30D158),
     ),
     working = StatusTint(
-        fillTop = Color(0xFF0B3550).copy(alpha = 0.88f),
-        fillBottom = Color(0xFF07253D).copy(alpha = 0.88f),
-        onFill = Color(0xFF22D3EE),
-        rim = Color(0xFF0EA5E9).copy(alpha = 0.80f),
-        ink = Color(0xFF22D3EE),
+        fillTop = Color(0xFF4A2E00),
+        fillBottom = Color(0xFF3D2600),
+        onFill = Color(0xFFFF9F0A),
+        rim = Color(0xFFFF9F0A),
+        ink = Color(0xFFFF9F0A),
     ),
     failed = StatusTint(
-        fillTop = Color(0xFF4A1420).copy(alpha = 0.86f),
-        fillBottom = Color(0xFF350D17).copy(alpha = 0.86f),
-        onFill = Color(0xFFFB7185),
-        rim = Color(0xFFFB7185).copy(alpha = 0.70f),
-        ink = Color(0xFFFB7185),
+        fillTop = Color(0xFF4A1210),
+        fillBottom = Color(0xFF3D0E0C),
+        onFill = Color(0xFFFF6961),
+        rim = Color(0xFFFF453A),
+        ink = Color(0xFFFF6961),
     ),
-    scrim = Color.Black.copy(alpha = 0.50f),
+    scrim = Color.Black.copy(alpha = 0.55f),
 )
 
 /** WCAG 2.1 contrast ratio. Translucent foregrounds are composited over [background] first. */
@@ -261,10 +241,10 @@ private val LiquidShapes = Shapes(
 private val LiquidTypography = Typography().let { base ->
     base.copy(
         displaySmall = base.displaySmall.copy(
-            fontSize = 23.sp,
-            lineHeight = 29.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.4).sp,
+            fontSize = 34.sp,
+            lineHeight = 41.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.6).sp,
         ),
         titleLarge = base.titleLarge.copy(
             fontSize = 19.sp,
@@ -321,48 +301,41 @@ private val LiquidTypography = Typography().let { base ->
     )
 }
 
-/** Material 3 defaults (switch, menus, text selection) tuned to the glass palette. */
-private fun materialScheme(p: LiquidPalette): ColorScheme {
-    val surface = p.panelTop.copy(alpha = 1f)
-    return if (p.isDark) {
-        darkColorScheme(
-            primary = p.accent,
-            onPrimary = Color(0xFF04121F),
-            primaryContainer = Color(0xFF0B3550),
-            onPrimaryContainer = Color(0xFFD7F2FF),
-            background = p.canvas[1],
-            onBackground = p.inkPrimary,
-            surface = surface,
-            onSurface = p.inkPrimary,
-            surfaceVariant = Color(0xFF1B2640),
-            onSurfaceVariant = p.inkSecondary,
-            surfaceContainer = surface,
-            surfaceContainerHigh = surface,
-            outline = Color(0xFF3A4A66),
-            outlineVariant = Color(0xFF243250),
-            error = p.failed.ink,
-            scrim = Color.Black,
-        )
-    } else {
-        lightColorScheme(
-            primary = p.accent,
-            onPrimary = Color.White,
-            primaryContainer = Color(0xFFDCEBFF),
-            onPrimaryContainer = Color(0xFF0B3B8C),
-            background = p.canvas[1],
-            onBackground = p.inkPrimary,
-            surface = surface,
-            onSurface = p.inkPrimary,
-            surfaceVariant = Color(0xFFE3EDFA),
-            onSurfaceVariant = p.inkSecondary,
-            surfaceContainer = surface,
-            surfaceContainerHigh = surface,
-            outline = Color(0xFFB9C8DC),
-            outlineVariant = Color(0xFFD8E3F1),
-            error = p.failed.ink,
-            scrim = Color.Black,
-        )
-    }
+/** Material 3 defaults (switch, menus, text selection) tuned to the palette. */
+private fun materialScheme(p: LiquidPalette): ColorScheme = if (p.isDark) {
+    darkColorScheme(
+        primary = p.accent,
+        onPrimary = Color.Black,
+        background = p.background,
+        onBackground = p.inkPrimary,
+        surface = p.card,
+        onSurface = p.inkPrimary,
+        surfaceVariant = Color(0xFF2C2C2E),
+        onSurfaceVariant = p.inkSecondary,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.card,
+        outline = Color(0xFF48484A),
+        outlineVariant = Color(0xFF38383A),
+        error = p.failed.ink,
+        scrim = Color.Black,
+    )
+} else {
+    lightColorScheme(
+        primary = p.accent,
+        onPrimary = Color.White,
+        background = p.background,
+        onBackground = p.inkPrimary,
+        surface = p.card,
+        onSurface = p.inkPrimary,
+        surfaceVariant = Color(0xFFEFEEEA),
+        onSurfaceVariant = p.inkSecondary,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.card,
+        outline = Color(0xFFC6C6C8),
+        outlineVariant = Color(0xFFE2E1DD),
+        error = p.failed.ink,
+        scrim = Color.Black,
+    )
 }
 
 internal val LocalLiquidPalette = staticCompositionLocalOf { DaylightPalette }

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 晴空琉璃：冰川蓝白窗口底色，与 Compose 背景画布一致，冷启动不闪旧色。 -->
-    <color name="app_background">#EEF5FC</color>
-    <color name="brand_accent">#2F7CF6</color>
+    <!-- G6 时间线输入：暖纸白窗口底色，与 Compose 背景一致，冷启动不闪旧色。 -->
+    <color name="app_background">#F7F6F3</color>
+    <color name="brand_accent">#34C759</color>
 </resources>
