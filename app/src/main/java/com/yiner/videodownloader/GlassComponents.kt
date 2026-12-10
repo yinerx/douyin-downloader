@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -343,9 +344,12 @@ internal fun GlassSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .fillMaxHeight()
+                // Near full screen, as in the G6 mockup: the panel starts 120dp from the top of the
+                // screen (just below the gear button), leaving the dimmed 记录 title visible.
+                .padding(top = 120.dp)
                 .navigationBarsPadding()
-                // Top room for the Panel shadow, which would otherwise be clipped by the sheet.
-                .padding(start = 10.dp, end = 10.dp, top = 20.dp, bottom = 10.dp)
+                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
                 .liquidGlass(palette, LiquidRadii.sheet, style = GlassStyle.Panel)
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

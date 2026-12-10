@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -87,8 +86,7 @@ internal fun MediaPickerSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 470.dp)
-                    .weight(1f, fill = false),
+                    .weight(1f),
             ) {
                 items(choices, key = { it.index }) { choice ->
                     ImageTile(choice = choice, checked = choice.index in selected, onToggle = { onToggle(choice.index) })
@@ -98,7 +96,7 @@ internal fun MediaPickerSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false)
+                    .weight(1f)
                     .verticalScroll(rememberScrollState()),
             ) {
                 choices.forEach { choice ->
