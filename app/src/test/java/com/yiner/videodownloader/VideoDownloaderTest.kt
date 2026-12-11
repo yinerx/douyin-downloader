@@ -1,6 +1,7 @@
 package com.yiner.videodownloader
 
 import com.yiner.videodownloader.parser.ParseException
+import com.yiner.videodownloader.parser.VideoQuality
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -36,6 +37,32 @@ class VideoDownloaderTest {
             assertEquals("https://www.douyin.com/", rejected.getHeader("Referer"))
             val accepted = server.takeRequest()
             assertNull(accepted.getHeader("Referer"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun selectHonoursTheChosenQualityAndFallsBackWhenMissing() {
+        val server = MockWebServer()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val size = when {
+                    "ratio=1080p" in path -> 26_000
+                    "ratio=720p" in path -> return MockResponse().setResponseCode(404)
+                    else -> 9_000
+                }
+                return MockResponse().setResponseCode(206).addHeader("Content-Range", "bytes 0-31/$size").setBody(ftyp(32))
+            }
+        }
+        server.start()
+        try {
+            fun urls() = listOf("1080p", "720p", "default").map { server.url("/play/?ratio=$it").toString() }
+                        assertEquals(26_000L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.P1080).totalBytes)
+            // 720p is missing: 1080p and the smallest tier are equally near, the clearer one wins.
+            assertEquals(26_000L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.P720).totalBytes)
+            assertEquals(9_000L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.SMALLEST).totalBytes)
         } finally {
             server.shutdown()
         }

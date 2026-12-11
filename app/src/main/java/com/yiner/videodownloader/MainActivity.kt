@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
                     onCheckUpdate = { viewModel.checkForUpdate(manual = true) },
                     onUpdateUrl = viewModel::setUpdateUrl,
                     onCheckOnLaunch = viewModel::setCheckOnLaunch,
+                    onVideoQuality = viewModel::setVideoQuality,
                     onDownloadUpdate = { installOrAskPermission() },
                     onDismissUpdate = viewModel::dismissUpdate,
                     onDeleteHistory = viewModel::deleteHistory,

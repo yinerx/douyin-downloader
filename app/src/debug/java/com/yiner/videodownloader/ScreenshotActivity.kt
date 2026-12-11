@@ -50,6 +50,7 @@ class ScreenshotActivity : ComponentActivity() {
                         onCheckUpdate = {},
                         onUpdateUrl = { state = state.copy(updateUrl = it) },
                         onCheckOnLaunch = { state = state.copy(checkOnLaunch = it) },
+                        onVideoQuality = { state = state.copy(videoQuality = it) },
                         onDownloadUpdate = {},
                         onDismissUpdate = { state = state.copy(updateOffer = null) },
                         onToggleChoice = { i ->

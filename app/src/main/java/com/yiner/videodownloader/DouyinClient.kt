@@ -4,6 +4,7 @@ import com.yiner.videodownloader.parser.AwemeIds
 import com.yiner.videodownloader.parser.DouyinRequest
 import com.yiner.videodownloader.parser.ParseException
 import com.yiner.videodownloader.parser.RouterJson
+import com.yiner.videodownloader.parser.VideoQuality
 import com.yiner.videodownloader.parser.XMediaErrors
 import kotlin.coroutines.cancellation.CancellationException
 import okhttp3.Call
@@ -137,6 +138,7 @@ internal class VideoDownloader(
         statusAware: Boolean = false,
         minBytes: Long = 16 * 1024,
         permit: () -> Boolean = { true },
+        quality: VideoQuality = VideoQuality.Default,
     ): SelectedVideo {
         val referers = (listOf(referer) + alternateReferers).distinct()
         val httpCodes = java.util.Collections.synchronizedList(mutableListOf<Int>())
@@ -177,7 +179,7 @@ internal class VideoDownloader(
                 pool.shutdownNow()
             }
         }
-        return probes.maxByOrNull { it.totalBytes } ?: throw ParseException(
+        return quality.choose(probes, { it.url }, { it.totalBytes }) ?: throw ParseException(
             if (statusAware) XMediaErrors.message(httpCodes.toList(), networkFlag.get(), notVideoFlag.get()) else emptyMessage,
             definitive = false,
         )

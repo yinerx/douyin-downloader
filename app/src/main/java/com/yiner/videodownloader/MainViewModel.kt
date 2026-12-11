@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.yiner.videodownloader.parser.AwemeIds
 import com.yiner.videodownloader.parser.DownloadNames
 import com.yiner.videodownloader.parser.DouyinRequest
+import com.yiner.videodownloader.parser.VideoQuality
 import com.yiner.videodownloader.parser.ParseException
 import com.yiner.videodownloader.parser.Platform
 import com.yiner.videodownloader.parser.RemoteUpdate
@@ -77,6 +78,7 @@ internal data class UiState(
     val history: List<HistoryEntry> = emptyList(),
     val updateUrl: String = "",
     val checkOnLaunch: Boolean = true,
+    val videoQuality: VideoQuality = VideoQuality.Default,
     val updateStatus: String = "",
     val updateChecking: Boolean = false,
     val updateOffer: RemoteUpdate? = null,
@@ -129,6 +131,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
             history = historyStore.load(),
             updateUrl = prefs.updateUrl(),
             checkOnLaunch = prefs.checkOnLaunch(),
+            videoQuality = prefs.videoQuality(),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -600,7 +603,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun saveDouyinVideo(video: ResolvedVideo, permit: () -> Boolean) {
         setWorking("正在选择清晰度…")
-        val chosen = withContext(Dispatchers.IO) { downloader.select(video.downloadUrls, permit = permit) }
+        val chosen = withContext(Dispatchers.IO) { downloader.select(video.downloadUrls, permit = permit, quality = _state.value.videoQuality) }
         Log.i(TAG, "uri=${video.videoUri} bytes=${chosen.totalBytes} play=${chosen.url.substringBefore('?')}")
 
         var lastTick = 0L
@@ -756,6 +759,11 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setCheckOnLaunch(enabled: Boolean) {
         prefs.setCheckOnLaunch(enabled)
         _state.update { it.copy(checkOnLaunch = enabled) }
+    }
+
+    fun setVideoQuality(quality: VideoQuality) {
+        prefs.setVideoQuality(quality)
+        _state.update { it.copy(videoQuality = quality) }
     }
 
     fun setUpdateUrl(url: String) {
