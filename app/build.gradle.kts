@@ -25,8 +25,8 @@ android {
         applicationId = "com.yiner.videodownloader"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.3.1"
+        versionCode = 20
+        versionName = "1.3.2"
         val updateUrl = (project.findProperty("updateManifestUrl") as String?)
             ?: "https://github.com/yinerx/douyin-downloader/releases/latest/download/latest.json"
         buildConfigField("String", "UPDATE_URL", "\"$updateUrl\"")

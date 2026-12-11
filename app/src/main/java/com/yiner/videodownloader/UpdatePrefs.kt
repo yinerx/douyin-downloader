@@ -1,6 +1,7 @@
 package com.yiner.videodownloader
 
 import android.content.Context
+import com.yiner.videodownloader.parser.VideoQuality
 
 internal class UpdatePrefs(context: Context) {
     private val prefs = context.getSharedPreferences("updates", Context.MODE_PRIVATE)
@@ -20,6 +21,12 @@ internal class UpdatePrefs(context: Context) {
         prefs.edit().putString(KEY_URL, url.trim()).apply()
     }
 
+    fun videoQuality(): VideoQuality = VideoQuality.fromKey(prefs.getString(KEY_QUALITY, null))
+
+    fun setVideoQuality(quality: VideoQuality) {
+        prefs.edit().putString(KEY_QUALITY, quality.key).apply()
+    }
+
     fun dismissedCode(): Int = prefs.getInt(KEY_DISMISSED, 0)
 
     fun setDismissed(versionCode: Int) {
@@ -29,6 +36,7 @@ internal class UpdatePrefs(context: Context) {
     private companion object {
         const val KEY_CHECK = "checkOnLaunch"
         const val KEY_URL = "url"
+        const val KEY_QUALITY = "videoQuality"
         const val KEY_DISMISSED = "dismissedCode"
     }
 }

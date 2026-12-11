@@ -19,6 +19,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -102,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.yiner.videodownloader.parser.Platform
 import com.yiner.videodownloader.parser.RemoteUpdate
+import com.yiner.videodownloader.parser.VideoQuality
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -129,6 +131,7 @@ internal fun HomeScreen(
     onCheckUpdate: () -> Unit,
     onUpdateUrl: (String) -> Unit,
     onCheckOnLaunch: (Boolean) -> Unit,
+    onVideoQuality: (VideoQuality) -> Unit = {},
     onDownloadUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
     onDeleteHistory: (List<HistoryEntry>) -> Unit = {},
@@ -274,6 +277,7 @@ internal fun HomeScreen(
                 onCheckUpdate = onCheckUpdate,
                 onUpdateUrl = onUpdateUrl,
                 onCheckOnLaunch = onCheckOnLaunch,
+                onVideoQuality = onVideoQuality,
             )
         }
     }
@@ -938,6 +942,7 @@ private fun SettingsPage(
     onCheckUpdate: () -> Unit,
     onUpdateUrl: (String) -> Unit,
     onCheckOnLaunch: (Boolean) -> Unit,
+    onVideoQuality: (VideoQuality) -> Unit,
 ) {
     BackHandler(onBack = onBack)
     val palette = liquidPalette
@@ -961,6 +966,23 @@ private fun SettingsPage(
                 style = MaterialTheme.typography.displaySmall,
                 color = palette.inkPrimary,
                 modifier = Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = 14.dp),
+            )
+            Text(
+                text = "下载清晰度",
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.inkSecondary,
+                modifier = Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = 2.dp),
+            )
+            QualityOption("1080p", "最清楚", VideoQuality.P1080, state.videoQuality, onVideoQuality)
+            Hairline()
+            QualityOption("720p", "默认，体积更小", VideoQuality.P720, state.videoQuality, onVideoQuality)
+            Hairline()
+            QualityOption("最小档", "体积最小，画质最低", VideoQuality.SMALLEST, state.videoQuality, onVideoQuality)
+            Text(
+                text = "只对抖音生效；所选清晰度没有时，自动用最接近的一档。",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.inkSecondary,
+                modifier = Modifier.padding(start = ScreenPadding, end = ScreenPadding, top = 8.dp, bottom = 22.dp),
             )
             SettingRow(
                 modifier = Modifier.clickable(role = Role.Switch) { onCheckOnLaunch(!state.checkOnLaunch) },
@@ -1050,6 +1072,36 @@ private fun SettingsPage(
                 .navigationBarsPadding()
                 .padding(start = 18.dp, end = 18.dp, bottom = CapsuleGap),
         )
+    }
+}
+
+/** One choice of the quality list: a solid row, the picked one carries the check mark. */
+@Composable
+private fun QualityOption(
+    title: String,
+    hint: String,
+    quality: VideoQuality,
+    selected: VideoQuality,
+    onSelect: (VideoQuality) -> Unit,
+) {
+    val palette = liquidPalette
+    val picked = quality == selected
+    SettingRow(
+        modifier = Modifier
+            .selectable(selected = picked, role = Role.RadioButton) { onSelect(quality) }
+            .semantics { contentDescription = "下载清晰度 $title，$hint" },
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = palette.inkPrimary)
+        Spacer(Modifier.width(10.dp))
+        Text(hint, style = MaterialTheme.typography.bodyMedium, color = palette.inkSecondary, modifier = Modifier.weight(1f))
+        if (picked) {
+            Icon(
+                imageVector = AppIcons.Check,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

@@ -156,6 +156,14 @@ class MainViewModelHistoryTest {
         assertEquals("已删除 2 条记录", vm.state.value.historyUndo?.message)
         assertEquals(listOf(e(4), e(3)), history)
     }
+
+    @Test
+    fun videoQualityDefaultsTo720pAndIsPersisted() {
+        assertEquals(com.yiner.videodownloader.parser.VideoQuality.P720, vm.state.value.videoQuality)
+        vm.setVideoQuality(com.yiner.videodownloader.parser.VideoQuality.P1080)
+        assertEquals(com.yiner.videodownloader.parser.VideoQuality.P1080, vm.state.value.videoQuality)
+        assertEquals(com.yiner.videodownloader.parser.VideoQuality.P1080, MainViewModel(app).state.value.videoQuality)
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
