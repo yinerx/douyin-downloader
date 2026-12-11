@@ -158,11 +158,11 @@ class MainViewModelHistoryTest {
     }
 
     @Test
-    fun videoQualityDefaultsTo1080pAndIsPersisted() {
-        assertEquals(com.yiner.videodownloader.parser.VideoQuality.P1080, vm.state.value.videoQuality)
-        vm.setVideoQuality(com.yiner.videodownloader.parser.VideoQuality.P720)
+    fun videoQualityDefaultsTo720pAndIsPersisted() {
         assertEquals(com.yiner.videodownloader.parser.VideoQuality.P720, vm.state.value.videoQuality)
-        assertEquals(com.yiner.videodownloader.parser.VideoQuality.P720, MainViewModel(app).state.value.videoQuality)
+        vm.setVideoQuality(com.yiner.videodownloader.parser.VideoQuality.P1080)
+        assertEquals(com.yiner.videodownloader.parser.VideoQuality.P1080, vm.state.value.videoQuality)
+        assertEquals(com.yiner.videodownloader.parser.VideoQuality.P1080, MainViewModel(app).state.value.videoQuality)
     }
 }
 

@@ -28,7 +28,7 @@ enum class VideoQuality(val key: String, val level: Int) {
     }
 
     companion object {
-        val Default = P1080
+        val Default = P720
 
         fun fromKey(key: String?): VideoQuality = entries.firstOrNull { it.key == key } ?: Default
 

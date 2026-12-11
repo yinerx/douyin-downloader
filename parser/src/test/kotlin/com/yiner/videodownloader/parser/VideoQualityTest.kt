@@ -38,8 +38,8 @@ class VideoQualityTest {
     @Test
     fun emptyAndKeys() {
         assertNull(pick(VideoQuality.P720))
-        assertEquals(VideoQuality.P1080, VideoQuality.fromKey(null))
-        assertEquals(VideoQuality.P1080, VideoQuality.fromKey("bogus"))
+        assertEquals(VideoQuality.P720, VideoQuality.fromKey(null))
+        assertEquals(VideoQuality.P720, VideoQuality.fromKey("bogus"))
         assertEquals(VideoQuality.SMALLEST, VideoQuality.fromKey("smallest"))
         assertEquals(VideoQuality.P720, VideoQuality.fromKey(VideoQuality.P720.key))
     }

@@ -975,7 +975,7 @@ private fun SettingsPage(
             )
             QualityOption("1080p", "最清楚", VideoQuality.P1080, state.videoQuality, onVideoQuality)
             Hairline()
-            QualityOption("720p", "体积更小", VideoQuality.P720, state.videoQuality, onVideoQuality)
+            QualityOption("720p", "默认，体积更小", VideoQuality.P720, state.videoQuality, onVideoQuality)
             Hairline()
             QualityOption("最小档", "体积最小，画质最低", VideoQuality.SMALLEST, state.videoQuality, onVideoQuality)
             Text(
