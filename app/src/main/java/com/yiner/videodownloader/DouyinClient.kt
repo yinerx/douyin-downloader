@@ -13,6 +13,10 @@ import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 private sealed class ProbeResult
 private class ProbeHit(val video: SelectedVideo) : ProbeResult()
@@ -22,7 +26,7 @@ private object ProbeNotVideo : ProbeResult()
 /** Tracks the in-flight OkHttp call so 「取消」 can abort it and drop a half-written file. */
 internal class HttpCalls {
     private val lock = Any()
-    private var active: Call? = null
+    private val active = mutableSetOf<Call>()
 
     fun <T> execute(
         permit: () -> Boolean,
@@ -37,7 +41,7 @@ internal class HttpCalls {
                 call.cancel()
                 throw CancellationException("已取消")
             }
-            active = call
+            active += call
         }
         try {
             return call.execute().use { response ->
@@ -48,12 +52,14 @@ internal class HttpCalls {
             if (call.isCanceled() || !permit()) throw CancellationException("已取消", error)
             throw error
         } finally {
-            synchronized(lock) { if (active === call) active = null }
+            synchronized(lock) { active -= call }
         }
     }
 
     fun cancel() {
-        synchronized(lock) { active?.cancel() }
+        synchronized(lock) {
+            active.forEach { it.cancel() }
+        }
     }
 }
 
@@ -61,19 +67,34 @@ internal class LinkResolver(
     private val client: OkHttpClient,
     private val http: HttpCalls,
 ) {
+    // 短链只需要 302 的 Location，不必真的把跳转后的分享页再请求一遍（SSR 那一步会请求它）。
+    private val noFollow = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
+
     fun resolve(url: String, permit: () -> Boolean = { true }): String {
         if (AwemeIds.fromUrl(url) != null) return url
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", DouyinRequest.USER_AGENT)
-            .build()
-        return http.execute(permit, client, request) { response ->
-            val finalUrl = response.request.url.toString()
-            if (!response.isSuccessful && AwemeIds.fromUrl(finalUrl) == null) {
-                throw ParseException("短链接打不开（HTTP ${response.code}）。请换一条分享链接。")
-            }
-            finalUrl
+        var current = url
+        repeat(MAX_HOPS) {
+            val request = Request.Builder()
+                .url(current)
+                .header("User-Agent", DouyinRequest.USER_AGENT)
+                .build()
+            val next = http.execute(permit, noFollow, request) { response ->
+                if (response.isRedirect) {
+                    response.header("Location")?.let { response.request.url.resolve(it)?.toString() }
+                } else if (!response.isSuccessful && AwemeIds.fromUrl(current) == null) {
+                    throw ParseException("短链接打不开（HTTP ${response.code}）。请换一条分享链接。")
+                } else {
+                    null
+                }
+            } ?: return current
+            if (AwemeIds.fromUrl(next) != null) return next
+            current = next
         }
+        return current
+    }
+
+    private companion object {
+        const val MAX_HOPS = 6
     }
 }
 
@@ -118,33 +139,46 @@ internal class VideoDownloader(
         permit: () -> Boolean = { true },
     ): SelectedVideo {
         val referers = (listOf(referer) + alternateReferers).distinct()
-        val httpCodes = mutableListOf<Int>()
-        var network = false
-        var notVideo = false
-        val probes = urls.mapNotNull { url ->
-            var hit: SelectedVideo? = null
+        val httpCodes = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val networkFlag = AtomicBoolean(false)
+        val notVideoFlag = AtomicBoolean(false)
+
+        fun probeCandidate(url: String): SelectedVideo? {
             for (candidate in referers) {
                 try {
                     when (val outcome = probe(url, userAgent, candidate, minBytes, permit)) {
-                        is ProbeHit -> {
-                            hit = outcome.video
-                            break
-                        }
+                        is ProbeHit -> return outcome.video
                         is ProbeHttp -> httpCodes += outcome.code
-                        ProbeNotVideo -> notVideo = true
+                        ProbeNotVideo -> notVideoFlag.set(true)
                     }
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: IOException) {
-                    network = true
                 } catch (_: Exception) {
-                    network = true
+                    networkFlag.set(true)
                 }
             }
-            hit
+            return null
+        }
+
+        // 各清晰度的探测互不依赖，同时发出去；原先逐个串行，每个都要多等一次 302 跳转 + CDN 往返。
+        val probes = if (urls.size <= 1) {
+            urls.mapNotNull(::probeCandidate)
+        } else {
+            val pool = Executors.newFixedThreadPool(urls.size)
+            try {
+                urls.map { url -> pool.submit(Callable { probeCandidate(url) }) }.mapNotNull { future ->
+                    try {
+                        future.get()
+                    } catch (error: ExecutionException) {
+                        throw error.cause ?: error
+                    }
+                }
+            } finally {
+                pool.shutdownNow()
+            }
         }
         return probes.maxByOrNull { it.totalBytes } ?: throw ParseException(
-            if (statusAware) XMediaErrors.message(httpCodes, network, notVideo) else emptyMessage,
+            if (statusAware) XMediaErrors.message(httpCodes.toList(), networkFlag.get(), notVideoFlag.get()) else emptyMessage,
             definitive = false,
         )
     }
@@ -177,7 +211,7 @@ internal class VideoDownloader(
             val body = response.body ?: throw ParseException("下载内容为空。")
             val total = body.contentLength().takeIf { it > 0 } ?: totalHint
             body.byteStream().use { input ->
-                val buffer = ByteArray(64 * 1024)
+                val buffer = ByteArray(256 * 1024)
                 var readTotal = 0L
                 var checked = false
                 while (true) {

@@ -54,6 +54,8 @@ internal class WebViewRouterSource(private val webView: WebView) : RouterJsonSou
                 webView.settings.loadWithOverviewMode = true
                 webView.settings.userAgentString = DouyinRequest.USER_AGENT
                 webView.settings.mediaPlaybackRequiresUserGesture = true
+                // 只要页面脚本里的作品数据，图片不用下，省掉首屏的大头流量。
+                webView.settings.blockNetworkImage = true
                 webView.setInitialScale(100)
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
@@ -90,7 +92,7 @@ internal class WebViewRouterSource(private val webView: WebView) : RouterJsonSou
                         if (json.isNotEmpty()) {
                             finishSuccess(json)
                         } else {
-                            main.postDelayed({ poll() }, 400)
+                            main.postDelayed({ poll() }, 150)
                         }
                     }
                 }
