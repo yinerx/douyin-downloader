@@ -59,10 +59,54 @@ class VideoDownloaderTest {
         server.start()
         try {
             fun urls() = listOf("1080p", "720p", "default").map { server.url("/play/?ratio=$it").toString() }
-                        assertEquals(26_000L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.P1080).totalBytes)
-            // 720p is missing: 1080p and the smallest tier are equally near, the clearer one wins.
+            assertEquals(26_000L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.P1080).totalBytes)
+            // 720p is missing: the nearest labelled tier (1080p) wins over the raw upload.
             assertEquals(26_000L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.P720).totalBytes)
             assertEquals(9_000L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.SMALLEST).totalBytes)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    /** 2026-12-12 实测：ratio=default 是原始上传文件，比 1080p 大十几倍，不能被当成「最大的 1080p」或「最小档」。 */
+    @Test
+    fun theHugeRawUploadNeverHijacksTheChosenTier() {
+        val sizes = mapOf("1080p" to 1_920_518, "720p" to 1_414_015, "default" to 34_093_606)
+        val server = MockWebServer()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                val size = sizes.entries.first { "ratio=${it.key}" in path }.value
+                return MockResponse().setResponseCode(206).addHeader("Content-Range", "bytes 0-31/$size").setBody(ftyp(32))
+            }
+        }
+        server.start()
+        try {
+            fun urls() = listOf("1080p", "720p", "default").map { server.url("/play/?ratio=$it").toString() }
+            assertEquals(1_920_518L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.P1080).totalBytes)
+            assertEquals(1_414_015L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.P720).totalBytes)
+            assertEquals(1_414_015L, downloader().select(urls(), minBytes = 1024, quality = VideoQuality.SMALLEST).totalBytes)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun theRawUploadIsTheLastResortWhenBothLabelledTiersFail() {
+        val server = MockWebServer()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                if ("ratio=default" in request.path.orEmpty()) {
+                    MockResponse().setResponseCode(206).addHeader("Content-Range", "bytes 0-31/34093606").setBody(ftyp(32))
+                } else {
+                    MockResponse().setResponseCode(404)
+                }
+        }
+        server.start()
+        try {
+            val urls = listOf("1080p", "720p", "default").map { server.url("/play/?ratio=$it").toString() }
+            assertEquals(34_093_606L, downloader().select(urls, minBytes = 1024, quality = VideoQuality.P1080).totalBytes)
+            assertEquals(34_093_606L, downloader().select(urls, minBytes = 1024, quality = VideoQuality.P720).totalBytes)
         } finally {
             server.shutdown()
         }

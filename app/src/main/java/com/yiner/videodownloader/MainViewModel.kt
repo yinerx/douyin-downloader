@@ -35,6 +35,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -138,6 +141,17 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var job: Job? = null
+
+    init {
+        // 常驻通知里的进度：只在下载进行中、文字或百分比变了才推一次。
+        viewModelScope.launch {
+            _state
+                .map { s -> if (s.phase == Phase.Working) s.status to s.progress?.let { (it * 100).toInt() } else null }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { (status, percent) -> DownloadKeepAlive.update(status.ifBlank { "正在下载…" }, percent) }
+        }
+    }
     private var ignoredUrl: String? = null
     /** Exact clipboard text this app just wrote. Ignored when the window regains focus. */
     private var ownClipboard: String? = null
@@ -369,6 +383,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         job = viewModelScope.launch {
             val permit = { id == runId }
+            DownloadKeepAlive.begin(getApplication())
             try {
                 block(permit)
             } catch (error: CancellationException) {
@@ -399,6 +414,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             } finally {
+                DownloadKeepAlive.end(getApplication())
                 if (id == runId && _state.value.phase != Phase.Picking) {
                     updatingId = null
                     updatingPriorMessage = null

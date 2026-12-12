@@ -33,7 +33,15 @@ internal class UpdatePrefs(context: Context) {
         prefs.edit().putInt(KEY_DISMISSED, versionCode).apply()
     }
 
+    /** 通知权限只在第一次下载时问一次，用户拒绝后不再追问。 */
+    fun askedNotifications(): Boolean = prefs.getBoolean(KEY_ASKED_NOTIFY, false)
+
+    fun setAskedNotifications() {
+        prefs.edit().putBoolean(KEY_ASKED_NOTIFY, true).apply()
+    }
+
     private companion object {
+        const val KEY_ASKED_NOTIFY = "askedNotifications"
         const val KEY_CHECK = "checkOnLaunch"
         const val KEY_URL = "url"
         const val KEY_QUALITY = "videoQuality"
