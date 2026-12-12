@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.Callable
@@ -125,6 +126,9 @@ internal data class SelectedVideo(
     val referer: String? = DouyinRequest.REFERER,
 )
 
+/** 往相册 / 文件里写失败（存储满、MediaStore 出错），和网络断开分开，不会被当成断网去续传。 */
+internal class StorageWriteException(cause: IOException) : IOException(cause.message, cause)
+
 internal class VideoDownloader(
     private val client: OkHttpClient,
     private val http: HttpCalls,
@@ -185,6 +189,12 @@ internal class VideoDownloader(
         )
     }
 
+    /**
+     * 把视频流写进 [output]。中途网络断了（连接被重置、流被取消、对端提前收尾、读超时），
+     * 就用 `Range: bytes=已写字节-` 接着下，输出流不动，进度也不会往回跳；不用整个重来。
+     * 写输出流本身失败（存储满、相册写入出错）不是网络问题，不续传，抛 [StorageWriteException]。
+     * 没收到过任何字节就失败（连不上、域名解析失败等）照旧直接抛，让上层给出准确的提示。
+     */
     fun write(
         url: String,
         output: OutputStream,
@@ -195,45 +205,122 @@ internal class VideoDownloader(
         minBytes: Long = 16 * 1024,
         permit: () -> Boolean = { true },
         retryable: Boolean = false,
+        pause: (Long) -> Unit = { Thread.sleep(it) },
     ) {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", userAgent)
-            .apply { if (!referer.isNullOrBlank()) header("Referer", referer) }
-            .build()
-        http.execute(permit, client, request) { response ->
-            if (response.code != 200 && response.code != 206) {
-                val message = if (retryable) {
-                    XMediaErrors.message(listOf(response.code), network = false, notVideo = false)
-                } else {
-                    "下载被拒绝（HTTP ${response.code}）。"
-                }
-                throw ParseException(message, definitive = !retryable)
-            }
-            val body = response.body ?: throw ParseException("下载内容为空。")
-            val total = body.contentLength().takeIf { it > 0 } ?: totalHint
-            body.byteStream().use { input ->
-                val buffer = ByteArray(256 * 1024)
-                var readTotal = 0L
-                var checked = false
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    if (!checked) {
-                        if (!isFtyp(buffer, count)) {
-                            throw ParseException("下载到的不是视频文件。播放接口可能已经变更。")
+        var written = 0L
+        var expected = 0L
+        var checked = false
+        var noProgressFailures = 0
+        var resumes = 0
+        val buffer = ByteArray(256 * 1024)
+        while (true) {
+            val before = written
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .apply { if (!referer.isNullOrBlank()) header("Referer", referer) }
+                .apply { if (written > 0) header("Range", "bytes=$written-") }
+                .build()
+            try {
+                val finished = http.execute(permit, client, request) { response ->
+                    val resuming = before > 0
+                    var toSkip = 0L
+                    when {
+                        response.code == 206 -> {
+                            val range = parseContentRange(response.header("Content-Range"))
+                            if (resuming && (range == null || range.first != before)) {
+                                throw IOException("续传位置和服务器不一致。")
+                            }
+                            val size = range?.second ?: 0L
+                            if (size > 0) {
+                                if (expected > 0 && size != expected) {
+                                    throw ParseException("视频在下载中途变了，请重新下载。", definitive = false)
+                                }
+                                expected = size
+                            }
                         }
-                        checked = true
+                        response.code == 200 -> {
+                            val length = response.body?.contentLength() ?: -1L
+                            if (length > 0) {
+                                if (expected > 0 && length != expected) {
+                                    throw ParseException("视频在下载中途变了，请重新下载。", definitive = false)
+                                }
+                                expected = length
+                            }
+                            // 服务器没理会 Range，从头发了一遍：丢掉已经写过的前面一段。
+                            toSkip = before
+                        }
+                        response.code == 416 && resuming && expected > 0 && before >= expected -> return@execute true
+                        else -> {
+                            val message = if (resuming) {
+                                "下载中断后无法续传（HTTP ${response.code}）。"
+                            } else if (retryable) {
+                                XMediaErrors.message(listOf(response.code), network = false, notVideo = false)
+                            } else {
+                                "下载被拒绝（HTTP ${response.code}）。"
+                            }
+                            throw ParseException(message, definitive = !retryable && !resuming)
+                        }
                     }
-                    output.write(buffer, 0, count)
-                    readTotal += count
-                    onProgress(readTotal, total)
+                    val body = response.body ?: throw ParseException("下载内容为空。")
+                    val total = expected.takeIf { it > 0 } ?: totalHint
+                    body.byteStream().use { input ->
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            var offset = 0
+                            if (toSkip > 0) {
+                                val drop = minOf(toSkip, count.toLong()).toInt()
+                                toSkip -= drop
+                                offset = drop
+                                if (offset == count) continue
+                            }
+                            if (!checked) {
+                                if (!isFtyp(buffer, count)) {
+                                    throw ParseException("下载到的不是视频文件。播放接口可能已经变更。")
+                                }
+                                checked = true
+                            }
+                            try {
+                                output.write(buffer, offset, count - offset)
+                            } catch (error: IOException) {
+                                throw StorageWriteException(error)
+                            }
+                            written += count - offset
+                            onProgress(written, total)
+                        }
+                    }
+                    if (toSkip > 0) throw EOFException("续传时服务器给的内容比已下的还短。")
+                    // 流正常收尾但字节数不够：当成断线接着下，不能把半截文件当成功。
+                    if (expected > 0 && written < expected) {
+                        throw EOFException("下载提前结束（$written / $expected）。")
+                    }
+                    true
                 }
-                if (readTotal < minBytes) {
-                    throw ParseException("下载到的文件太小，可能不是完整视频。")
+                if (finished) {
+                    if (written < minBytes) throw ParseException("下载到的文件太小，可能不是完整视频。")
+                    return
                 }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: StorageWriteException) {
+                throw error
+            } catch (error: IOException) {
+                if (written == 0L) throw error
+                if (written > before) noProgressFailures = 0 else noProgressFailures++
+                resumes++
+                if (noProgressFailures > MAX_STALLED_RESUMES || resumes > MAX_RESUMES) throw error
+                pause(minOf(RESUME_BACKOFF_MS * (noProgressFailures + 1), 4_000L))
+                if (!permit()) throw CancellationException("已取消")
             }
         }
+    }
+
+    private fun parseContentRange(header: String?): Pair<Long, Long>? {
+        val match = Regex("""bytes\s+(\d+)-\d+/(\d+)""").find(header.orEmpty()) ?: return null
+        val start = match.groupValues[1].toLongOrNull() ?: return null
+        val size = match.groupValues[2].toLongOrNull() ?: return null
+        return start to size
     }
 
     private fun probe(
@@ -268,6 +355,14 @@ internal class VideoDownloader(
             if (length != null && length > 0) return length
         }
         return null
+    }
+
+    private companion object {
+        /** 连续几次一个字节都没有多收到，就不再续传。 */
+        const val MAX_STALLED_RESUMES = 3
+        /** 一次下载里最多续传几次，防止一条极不稳的网络无限循环。 */
+        const val MAX_RESUMES = 40
+        const val RESUME_BACKOFF_MS = 600L
     }
 }
 

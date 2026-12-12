@@ -46,6 +46,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // 通知权限只影响通知栏里看不看得到下载进度，前台服务本身不受影响，所以拒绝了也不阻塞下载。
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private fun askNotificationsOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val prefs = UpdatePrefs(this)
+        if (prefs.askedNotifications()) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        prefs.setAskedNotifications()
+        runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must run before super.onCreate so Android 12+ can hand us the splash screen.
         val splashScreen = installSplashScreen()
@@ -220,6 +236,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun runWithStorage(action: () -> Unit) {
+        askNotificationsOnce()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             action()
             return

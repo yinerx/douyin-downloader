@@ -35,6 +35,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,8 +108,9 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
+    // 读超时放短：卡住 30 秒就当断线，VideoDownloader.write 会用 Range 接着下，不用干等 3 分钟再整个重来。
     private val downloadClient = client.newBuilder()
-        .readTimeout(3, TimeUnit.MINUTES)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
     private val http = HttpCalls()
     private val linkResolver = LinkResolver(client, http)
@@ -137,6 +141,17 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var job: Job? = null
+
+    init {
+        // 常驻通知里的进度：只在下载进行中、文字或百分比变了才推一次。
+        viewModelScope.launch {
+            _state
+                .map { s -> if (s.phase == Phase.Working) s.status to s.progress?.let { (it * 100).toInt() } else null }
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { (status, percent) -> DownloadKeepAlive.update(status.ifBlank { "正在下载…" }, percent) }
+        }
+    }
     private var ignoredUrl: String? = null
     /** Exact clipboard text this app just wrote. Ignored when the window regains focus. */
     private var ownClipboard: String? = null
@@ -368,6 +383,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         job = viewModelScope.launch {
             val permit = { id == runId }
+            DownloadKeepAlive.begin(getApplication())
             try {
                 block(permit)
             } catch (error: CancellationException) {
@@ -398,6 +414,7 @@ internal class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             } finally {
+                DownloadKeepAlive.end(getApplication())
                 if (id == runId && _state.value.phase != Phase.Picking) {
                     updatingId = null
                     updatingPriorMessage = null
@@ -989,8 +1006,18 @@ internal fun userMessage(error: Throwable, x: Boolean = false): String = when (e
     is UnknownHostException -> if (x) "没有网络，或手机解析不了 X 的域名。" else "没有网络，或手机解析不了抖音域名。"
     is SocketTimeoutException -> if (x) "连接 X 超时，请重试。" else "连接抖音超时，请重试。"
     is SSLException -> if (x) "和 X 的安全连接失败，请检查网络。" else "和抖音的安全连接失败，请检查网络。"
+    is StorageWriteException -> storageMessage(error)
     is IOException -> "网络中断，请重试。"
     else -> "下载失败：${error.message ?: error.javaClass.simpleName}"
+}
+
+private fun storageMessage(error: StorageWriteException): String {
+    val text = generateSequence<Throwable>(error) { it.cause }.mapNotNull { it.message }.joinToString(" ")
+    return if ("ENOSPC" in text || "No space left" in text) {
+        "手机存储空间不足，清理一些空间后再试。"
+    } else {
+        "写入相册失败，请重试。"
+    }
 }
 
 private fun imageDetail(image: DouyinImage): String {
